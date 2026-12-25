@@ -1,6 +1,5 @@
 package cc.minedsa.halochat.service;
 
-import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
@@ -8,8 +7,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
-import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -30,6 +29,7 @@ import cc.minedsa.halochat.Constants;
 import cc.minedsa.halochat.config.SettingsService;
 import cc.minedsa.halochat.extension.ChatGuest;
 import cc.minedsa.halochat.support.ChatException;
+import cc.minedsa.halochat.support.ClientIpResolver;
 import cc.minedsa.halochat.support.RateLimiter;
 
 /**
@@ -48,7 +48,8 @@ public class GuestService {
     private static final String HMAC_ALGORITHM = "HmacSHA256";
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final List<String> RESERVED_NAMES = List.of(
-        "admin", "administrator", "root", "system", "halo", "anonymoususer", "游客", "系统"
+        "admin", "administrator", "root", "system", "halo", "official", "moderator",
+        "anonymoususer", "游客", "系统", "管理员", "站长", "客服"
     );
 
     private final ReactiveExtensionClient client;
@@ -63,7 +64,7 @@ public class GuestService {
     }
 
     public Mono<GuestSession> createSession(String rawNickname, ServerWebExchange exchange) {
-        var ip = clientIp(exchange);
+        var ip = ClientIpResolver.resolve(exchange);
         var userAgent = exchange.getRequest().getHeaders().getFirst(HttpHeaders.USER_AGENT);
         return settingsService.general().flatMap(general -> {
             if (!Boolean.TRUE.equals(general.getGuestEnabled())) {
@@ -84,6 +85,12 @@ public class GuestService {
         return currentGuest(exchange)
             .switchIfEmpty(Mono.error(ChatException.unauthorized("游客会话已失效，请重新输入昵称")))
             .flatMap(guest -> settingsService.general().flatMap(general -> {
+                if (!Boolean.TRUE.equals(general.getGuestEnabled())) {
+                    return Mono.error(ChatException.forbidden("游客聊天已被管理员关闭"));
+                }
+                if (!rateLimiter.tryAcquire("guest-rename:" + guest.getMetadata().getName(), 10)) {
+                    return Mono.error(ChatException.tooManyRequests("修改昵称过于频繁，请稍后再试"));
+                }
                 var nickname = normalizeNickname(rawNickname, general.getGuestNameMaxLength());
                 return ensureNicknameAvailable(nickname).then(Mono.defer(() -> {
                     var spec = guest.getSpec();
@@ -97,21 +104,25 @@ public class GuestService {
     /** Resolves the guest session referenced by the request cookie, if any. */
     public Mono<ChatGuest> currentGuest(ServerWebExchange exchange) {
         var cookie = exchange.getRequest().getCookies().getFirst(Constants.GUEST_COOKIE);
-        if (cookie == null || !StringUtils.hasText(cookie.getValue())) {
+        if (cookie == null || !StringUtils.hasText(cookie.getValue())
+            || cookie.getValue().length() > 512) {
             return Mono.empty();
         }
         return parseAndVerify(cookie.getValue())
             .flatMap(guestName -> client.fetch(ChatGuest.class, guestName))
-            .doOnNext(guest -> {
+            .flatMap(guest -> {
                 var spec = guest.getSpec();
                 var now = Instant.now();
                 var lastSeen = spec.getLastSeenAt();
                 if (lastSeen != null && lastSeen.isAfter(now.minusSeconds(300))) {
-                    return;
+                    return Mono.just(guest);
                 }
                 spec.setLastSeenAt(now);
-                client.update(guest).subscribe(ignored -> {
-                }, error -> log.debug("Failed to update guest last seen time", error));
+                return client.update(guest)
+                    .onErrorResume(error -> {
+                        log.debug("Failed to update guest last seen time", error);
+                        return Mono.just(guest);
+                    });
             });
     }
 
@@ -171,12 +182,7 @@ public class GuestService {
     }
 
     private boolean isSecure(ServerWebExchange exchange) {
-        var uri = exchange.getRequest().getURI();
-        if ("https".equalsIgnoreCase(uri.getScheme())) {
-            return true;
-        }
-        var forwarded = exchange.getRequest().getHeaders().getFirst("X-Forwarded-Proto");
-        return forwarded != null && forwarded.toLowerCase().contains("https");
+        return ClientIpResolver.isSecure(exchange);
     }
 
     private Mono<String> parseAndVerify(String value) {
@@ -186,6 +192,10 @@ public class GuestService {
         }
         var guestName = value.substring(0, index);
         var signature = value.substring(index + 1);
+        if (!guestName.matches("[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+            || signature.length() > 128) {
+            return Mono.empty();
+        }
         return sign(guestName)
             .filter(expected -> constantTimeEquals(expected, signature))
             .map(ignored -> guestName);
@@ -251,7 +261,7 @@ public class GuestService {
     }
 
     private Mono<Void> ensureNicknameAvailable(String nickname) {
-        var lowered = nickname.toLowerCase();
+        var lowered = nickname.toLowerCase(Locale.ROOT);
         if (RESERVED_NAMES.contains(lowered)) {
             return Mono.error(ChatException.badRequest("这个昵称是保留名称，请换一个"));
         }
@@ -274,16 +284,6 @@ public class GuestService {
             throw ChatException.badRequest("昵称只能包含文字、数字、空格以及 _ - . ·");
         }
         return nickname;
-    }
-
-    private String clientIp(ServerWebExchange exchange) {
-        var forwarded = exchange.getRequest().getHeaders().getFirst("X-Forwarded-For");
-        if (StringUtils.hasText(forwarded)) {
-            return forwarded.split(",")[0].strip();
-        }
-        InetSocketAddress remote = exchange.getRequest().getRemoteAddress();
-        return remote == null || remote.getAddress() == null
-            ? "unknown" : remote.getAddress().getHostAddress();
     }
 
     private String hash(String value) {

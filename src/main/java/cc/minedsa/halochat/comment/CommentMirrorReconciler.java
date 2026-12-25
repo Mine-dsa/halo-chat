@@ -1,5 +1,6 @@
 package cc.minedsa.halochat.comment;
 
+import java.time.Duration;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -47,15 +48,12 @@ public class CommentMirrorReconciler implements Reconciler<Reconciler.Request> {
                 .flatMap(comment -> mirror(comment).thenReturn(true))
                 .switchIfEmpty(Mono.defer(() ->
                     messageService.deleteFromComment(request.name()).thenReturn(false)))
-                .onErrorResume(error -> {
-                    log.warn("Failed to mirror chat comment {}", request.name(), error);
-                    return Mono.just(false);
-                })
                 .block();
+            return Result.doNotRetry();
         } catch (Exception e) {
             log.warn("Failed to reconcile chat comment {}", request.name(), e);
+            return Result.requeue(Duration.ofSeconds(10));
         }
-        return Result.doNotRetry();
     }
 
     private static final String ANNO_REJECTED = "chat.halo.run/comment-rejected";
@@ -74,14 +72,15 @@ public class CommentMirrorReconciler implements Reconciler<Reconciler.Request> {
         return client.fetch(ChatChannel.class, subjectRef.getName())
             .flatMap(channel -> {
                 var identity = identityOf(comment);
-                return channelService.canPost(identity, channel)
-                    .flatMap(allowed -> {
-                        if (!allowed) {
+                return channelService.requirePostable(identity, channel.getMetadata().getName())
+                    .flatMap(ignored -> messageService.upsertFromComment(comment, channel).then())
+                    .onErrorResume(cc.minedsa.halochat.support.ChatException.class, error -> {
+                        if (error.getStatus().is4xxClientError()) {
                             log.info("Rejecting chat comment {} from {}: no post permission",
                                 comment.getMetadata().getName(), identity.name());
                             return reject(comment);
                         }
-                        return messageService.upsertFromComment(comment, channel).then();
+                        return Mono.error(error);
                     });
             })
             .then();
@@ -106,13 +105,7 @@ public class CommentMirrorReconciler implements Reconciler<Reconciler.Request> {
         annotations.put(ANNO_REJECTED, "true");
         comment.getSpec().setHidden(true);
         comment.getSpec().setApproved(false);
-        return client.update(comment)
-            .onErrorResume(error -> {
-                log.debug("Failed to hide unauthorized chat comment {}",
-                    metadata.getName(), error);
-                return Mono.empty();
-            })
-            .then();
+        return client.update(comment).then();
     }
 
     private Identity identityOf(Comment comment) {

@@ -47,6 +47,51 @@ spec:
           min: 0
           step: 1
           help: 0 表示不限制。
+        - $formkit: number
+          name: initialMessageWindow
+          label: 首次同步最新消息条数
+          value: 16
+          min: 5
+          max: 50
+          step: 1
+          validation: required|between:5,50
+          help: 打开频道时只同步最新这些条，默认 16；越少越省流量。
+        - $formkit: number
+          name: historyBatchSize
+          label: 每次补充的历史消息条数
+          value: 20
+          min: 5
+          max: 50
+          step: 1
+          validation: required|between:5,50
+          help: 向上滚动或等待自动同步时，每次只补充这些条旧消息。
+    - group: messageRateLimit
+      label: 消息限流
+      formSchema:
+        - $formkit: checkbox
+          name: enabled
+          label: 启用消息限流
+          value: false
+          help: 与游客/登录用户各自的发送频率分开计算；关闭后不限制全站或 IP 的消息总量。
+        - $formkit: select
+          name: mode
+          label: 限流方式
+          value: ALL
+          options:
+            - label: 按全部消息限流（全站所有发送者共享额度）
+              value: ALL
+            - label: 按 IP 限流（同一 IP 下的游客与登录用户共享额度）
+              value: IP
+          help: 仅在启用消息限流时生效；IP 取可信代理链解析出的真实客户端地址。
+        - $formkit: number
+          name: maxMessages
+          label: 每分钟最多消息数
+          value: 60
+          min: 1
+          max: 1000000
+          step: 1
+          validation: required
+          help: 滚动一分钟窗口内允许发送的文本消息与文件消息总数，超出返回 429。
     - group: files
       label: 文件设置
       formSchema:

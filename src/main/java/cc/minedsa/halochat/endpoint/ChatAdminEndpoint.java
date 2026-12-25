@@ -70,6 +70,7 @@ public class ChatAdminEndpoint implements CustomEndpoint {
         return RouterFunctions.route()
             .GET("/overview", request -> Responses.guarded(() -> overview(request)))
             .GET("/settings", request -> Responses.guarded(() -> settings()))
+            .PUT("/settings", request -> Responses.guarded(() -> updateSettings(request)))
             .GET("/channels", request -> Responses.guarded(() -> channels()))
             .POST("/channels", request -> Responses.guarded(() -> createChannel(request)))
             .PATCH("/channels/{name}", request -> Responses.guarded(() -> updateChannel(request)))
@@ -90,7 +91,7 @@ public class ChatAdminEndpoint implements CustomEndpoint {
             .DELETE("/files/{name}", request -> Responses.guarded(() -> deleteFile(request)))
             .GET("/users", request -> Responses.guarded(() -> users(request)))
             .GET("/storage", request -> Responses.guarded(() -> storage()))
-            .POST("/maintenance/cleanup", request -> Responses.guarded(() -> cleanup()))
+            .POST("/maintenance", request -> Responses.guarded(() -> cleanup()))
             .build();
     }
 
@@ -127,6 +128,13 @@ public class ChatAdminEndpoint implements CustomEndpoint {
                 "publicChannel", Constants.PUBLIC_CHANNEL_NAME)));
     }
 
+    private Mono<ServerResponse> updateSettings(ServerRequest request) {
+        return request.bodyToMono(ChatSettings.class)
+            .switchIfEmpty(Mono.error(ChatException.badRequest("缺少设置参数")))
+            .flatMap(settingsService::save)
+            .flatMap(Responses::json);
+    }
+
     private Mono<ServerResponse> channels() {
         return channelService.listAll().concatMap(channel ->
                 messageService.countByChannel(channel.getMetadata().getName())
@@ -140,7 +148,7 @@ public class ChatAdminEndpoint implements CustomEndpoint {
             .flatMap(identity -> request.bodyToMono(ChannelCommand.class)
                 .switchIfEmpty(Mono.error(ChatException.badRequest("缺少频道参数")))
                 .flatMap(command -> channelService.create(command.toChannelCommand(
-                    identity == null ? null : identity.name()))))
+                    identity == null ? null : identity.name(), true))))
             .flatMap(channel -> {
                 eventBus.emitChannel("channel.created", channel.getMetadata().getName());
                 return Responses.created(toAdminView(channel, 0L));
@@ -151,7 +159,7 @@ public class ChatAdminEndpoint implements CustomEndpoint {
         return request.bodyToMono(ChannelCommand.class)
             .switchIfEmpty(Mono.error(ChatException.badRequest("缺少频道参数")))
             .flatMap(command -> channelService.update(request.pathVariable("name"),
-                command.toChannelCommand(null)))
+                command.toChannelCommand(null, false)))
             .flatMap(channel -> {
                 eventBus.emitChannel("channel.updated", channel.getMetadata().getName());
                 return messageService.countByChannel(channel.getMetadata().getName())
@@ -177,7 +185,9 @@ public class ChatAdminEndpoint implements CustomEndpoint {
     private Mono<ServerResponse> channelMessages(ServerRequest request) {
         var page = parseInt(request.queryParam("page").orElse("1"), 1);
         var size = parseInt(request.queryParam("size").orElse("20"), 20);
-        return messageService.adminPage(request.pathVariable("name"), page, size)
+        var keyword = request.queryParam("keyword").orElse(null);
+        var source = request.queryParam("source").orElse(null);
+        return messageService.adminPage(request.pathVariable("name"), keyword, source, page, size)
             .flatMap(Responses::json);
     }
 
@@ -247,7 +257,8 @@ public class ChatAdminEndpoint implements CustomEndpoint {
         var channel = request.queryParam("channel").orElse(null);
         var page = parseInt(request.queryParam("page").orElse("1"), 1);
         var size = parseInt(request.queryParam("size").orElse("20"), 20);
-        return fileService.adminPage(channel, page, size).flatMap(Responses::json);
+        var keyword = request.queryParam("keyword").orElse(null);
+        return fileService.adminPage(channel, keyword, page, size).flatMap(Responses::json);
     }
 
     private Mono<ServerResponse> deleteFile(ServerRequest request) {
@@ -257,6 +268,9 @@ public class ChatAdminEndpoint implements CustomEndpoint {
 
     private Mono<ServerResponse> users(ServerRequest request) {
         var keyword = request.queryParam("keyword").orElse("").strip().toLowerCase();
+        if (keyword.length() > 60) {
+            return Mono.error(ChatException.badRequest("搜索关键词不能超过 60 个字符"));
+        }
         return client.listAll(User.class, ListOptions.builder().build(),
                 Sort.by(Sort.Order.asc("metadata.creationTimestamp")))
             .filter(user -> {
@@ -271,8 +285,7 @@ public class ChatAdminEndpoint implements CustomEndpoint {
             })
             .take(30)
             .map(user -> new UserView(user.getMetadata().getName(),
-                user.getSpec().getDisplayName(), user.getSpec().getAvatar(),
-                user.getSpec().getEmail()))
+                user.getSpec().getDisplayName(), user.getSpec().getAvatar()))
             .collectList()
             .flatMap(items -> Responses.json(Map.of("items", items)));
     }
@@ -332,45 +345,45 @@ public class ChatAdminEndpoint implements CustomEndpoint {
     public record ChannelCommand(String type, String displayName, String description,
                                  String avatar, String visibility, String postPolicy,
                                  List<String> members, String composerMode) {
-        ChannelService.ChannelCreateCommand toChannelCommand(String owner) {
+        ChannelService.ChannelCreateCommand toChannelCommand(String owner, boolean creating) {
             return new ChannelService.ChannelCreateCommand(
-                parseType(type), displayName, description, avatar,
-                parsePolicy(visibility, ChatChannel.AccessPolicy.AUTHENTICATED),
-                parsePolicy(postPolicy, ChatChannel.AccessPolicy.AUTHENTICATED),
+                parseType(type, creating), displayName, description, avatar,
+                parsePolicy(visibility, ChatChannel.AccessPolicy.AUTHENTICATED, creating),
+                parsePolicy(postPolicy, ChatChannel.AccessPolicy.AUTHENTICATED, creating),
                 members,
-                parseComposerMode(composerMode), owner);
+                parseComposerMode(composerMode, creating), owner);
         }
 
-        private static ChatChannel.Type parseType(String value) {
+        private static ChatChannel.Type parseType(String value, boolean creating) {
             if (!StringUtils.hasText(value)) {
-                return ChatChannel.Type.GROUP;
+                return creating ? ChatChannel.Type.GROUP : null;
             }
             try {
-                var type = ChatChannel.Type.valueOf(value.toUpperCase());
-                return type == ChatChannel.Type.PUBLIC ? ChatChannel.Type.GROUP : type;
+                return ChatChannel.Type.valueOf(value.toUpperCase(java.util.Locale.ROOT));
             } catch (IllegalArgumentException e) {
                 throw ChatException.badRequest("未知的频道类型: " + value);
             }
         }
 
         private static ChatChannel.AccessPolicy parsePolicy(String value,
-                                                            ChatChannel.AccessPolicy fallback) {
+                                                            ChatChannel.AccessPolicy fallback,
+                                                            boolean creating) {
             if (!StringUtils.hasText(value)) {
-                return fallback;
+                return creating ? fallback : null;
             }
             try {
-                return ChatChannel.AccessPolicy.valueOf(value.toUpperCase());
+                return ChatChannel.AccessPolicy.valueOf(value.toUpperCase(java.util.Locale.ROOT));
             } catch (IllegalArgumentException e) {
                 throw ChatException.badRequest("未知的权限设置: " + value);
             }
         }
 
-        private static ChatChannel.ComposerMode parseComposerMode(String value) {
+        private static ChatChannel.ComposerMode parseComposerMode(String value, boolean creating) {
             if (!StringUtils.hasText(value)) {
-                return ChatChannel.ComposerMode.INHERIT;
+                return creating ? ChatChannel.ComposerMode.INHERIT : null;
             }
             try {
-                return ChatChannel.ComposerMode.valueOf(value.toUpperCase());
+                return ChatChannel.ComposerMode.valueOf(value.toUpperCase(java.util.Locale.ROOT));
             } catch (IllegalArgumentException e) {
                 throw ChatException.badRequest("未知的输入模式: " + value);
             }
@@ -383,7 +396,7 @@ public class ChatAdminEndpoint implements CustomEndpoint {
     public record AnnouncementCommand(String content) {
     }
 
-    public record UserView(String name, String displayName, String avatar, String email) {
+    public record UserView(String name, String displayName, String avatar) {
     }
 
     public record OverviewView(long channelCount, long groupCount, long topicCount,

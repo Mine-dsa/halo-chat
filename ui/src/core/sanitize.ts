@@ -1,94 +1,119 @@
-const ALLOWED_TAGS = new Set([
-  'P',
-  'BR',
-  'DIV',
-  'SPAN',
-  'STRONG',
-  'B',
-  'EM',
-  'I',
-  'U',
-  'S',
-  'DEL',
-  'CODE',
-  'PRE',
-  'BLOCKQUOTE',
-  'UL',
-  'OL',
-  'LI',
-  'A',
-  'IMG',
-  'H1',
-  'H2',
-  'H3',
-  'H4',
-  'HR',
-  'TABLE',
-  'THEAD',
-  'TBODY',
-  'TR',
-  'TH',
-  'TD',
-])
+import DOMPurify from 'dompurify'
 
-const ALLOWED_ATTRS = new Set(['href', 'src', 'alt', 'title', 'class', 'target', 'rel'])
+const ALLOWED_TAGS = [
+  'p',
+  'br',
+  'div',
+  'span',
+  'strong',
+  'b',
+  'em',
+  'i',
+  'u',
+  's',
+  'del',
+  'mark',
+  'code',
+  'pre',
+  'blockquote',
+  'ul',
+  'ol',
+  'li',
+  'a',
+  'img',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'hr',
+  'figure',
+  'figcaption',
+  'table',
+  'thead',
+  'tbody',
+  'tr',
+  'th',
+  'td',
+]
 
-function isSafeUrl(value: string, allowDataImage = false): boolean {
-  const trimmed = value.trim().toLowerCase()
-  if (trimmed.startsWith('javascript:') || trimmed.startsWith('vbscript:')) {
-    return false
+const ALLOWED_ATTR = ['href', 'src', 'alt', 'title', 'target', 'rel', 'colspan', 'rowspan', 'width', 'height']
+
+const SAFE_IMAGE_DATA = /^data:image\/(?:png|jpe?g|gif|webp|avif|bmp);base64,[a-z0-9+/=\s]+$/i
+
+function parsedUrl(value: string, base?: string): URL | null {
+  const trimmed = value.trim()
+  if (!trimmed || hasControlCharacters(trimmed)) return null
+  try {
+    return base ? new URL(trimmed, base) : new URL(trimmed)
+  } catch {
+    return null
   }
-  if (trimmed.startsWith('data:')) {
-    return allowDataImage && trimmed.startsWith('data:image/')
-  }
-  return true
 }
 
+function hasControlCharacters(value: string): boolean {
+  for (let index = 0; index < value.length; index++) {
+    const code = value.charCodeAt(index)
+    if (code <= 0x1f || code === 0x7f) return true
+  }
+  return false
+}
+
+export function isSafeLinkUrl(value: string): boolean {
+  const url = parsedUrl(value, window.location.origin)
+  if (!url) return false
+  if (url.protocol === 'http:' || url.protocol === 'https:') {
+    return !url.username && !url.password
+  }
+  if (url.protocol === 'mailto:') return true
+  if (url.protocol === 'tel:') return true
+  return false
+}
+
+export function isSafeImageUrl(value: string): boolean {
+  const trimmed = value.trim()
+  if (SAFE_IMAGE_DATA.test(trimmed)) return true
+  const url = parsedUrl(trimmed, window.location.origin)
+  if (!url) return false
+  return (url.protocol === 'http:' || url.protocol === 'https:') && !url.username && !url.password
+}
+
+DOMPurify.addHook('afterSanitizeAttributes', (node) => {
+  if (!(node instanceof Element)) return
+  if (node.tagName === 'A') {
+    const href = node.getAttribute('href')
+    if (href && !isSafeLinkUrl(href)) node.removeAttribute('href')
+    node.setAttribute('target', '_blank')
+    node.setAttribute('rel', 'noopener noreferrer nofollow ugc')
+  } else {
+    node.removeAttribute('target')
+    node.removeAttribute('rel')
+    node.removeAttribute('href')
+  }
+  if (node.tagName === 'IMG') {
+    const src = node.getAttribute('src')
+    if (!src || !isSafeImageUrl(src)) node.removeAttribute('src')
+    node.setAttribute('loading', 'lazy')
+    node.setAttribute('decoding', 'async')
+    node.setAttribute('referrerpolicy', 'no-referrer')
+  } else {
+    node.removeAttribute('src')
+  }
+})
+
 /**
- * Minimal allow-list HTML sanitizer for rich text mirrored from Halo comments.
- * Avoids pulling a large sanitizer dependency into both UI bundles.
+ * Rich text is only mirrored from Halo comments. DOMPurify handles mutation-XSS
+ * edge cases; the hook enforces protocol-safe links and raster-only images.
  */
 export function sanitizeHtml(html: string): string {
-  if (!html) {
-    return ''
-  }
-  const document = new DOMParser().parseFromString(html, 'text/html')
-
-  const walk = (node: Node) => {
-    const children = Array.from(node.childNodes)
-    for (const child of children) {
-      if (child.nodeType === Node.TEXT_NODE) {
-        continue
-      }
-      if (child.nodeType !== Node.ELEMENT_NODE) {
-        child.remove()
-        continue
-      }
-      const element = child as HTMLElement
-      if (!ALLOWED_TAGS.has(element.tagName)) {
-        // keep text of unknown wrappers, drop the element itself
-        const text = element.textContent || ''
-        element.replaceWith(document.createTextNode(text))
-        continue
-      }
-      for (const attribute of Array.from(element.attributes)) {
-        const name = attribute.name.toLowerCase()
-        if (!ALLOWED_ATTRS.has(name) || name.startsWith('on')) {
-          element.removeAttribute(attribute.name)
-          continue
-        }
-        if ((name === 'href' || name === 'src') && !isSafeUrl(attribute.value, name === 'src')) {
-          element.removeAttribute(attribute.name)
-        }
-      }
-      if (element.tagName === 'A') {
-        element.setAttribute('target', '_blank')
-        element.setAttribute('rel', 'noopener noreferrer nofollow')
-      }
-      walk(element)
-    }
-  }
-
-  walk(document.body)
-  return document.body.innerHTML
+  if (!html) return ''
+  return DOMPurify.sanitize(html, {
+    ALLOWED_TAGS,
+    ALLOWED_ATTR,
+    ALLOW_DATA_ATTR: false,
+    ALLOW_ARIA_ATTR: false,
+    ALLOW_UNKNOWN_PROTOCOLS: false,
+    FORCE_BODY: true,
+    RETURN_TRUSTED_TYPE: false,
+    KEEP_CONTENT: true,
+  }) as string
 }

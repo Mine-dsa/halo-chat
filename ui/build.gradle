@@ -44,13 +44,13 @@ tasks.register('pnpmBuild', Exec) {
 
 tasks.register('pnpmCheck', Exec) {
     group = 'verification'
-    description = 'Run unit tests for the UI project using pnpm'
+    description = 'Run UI type checks and unit tests using pnpm'
     dependsOn tasks.named('pnpmInstall')
     workingDir layout.projectDirectory
     if (isWindows) {
-        commandLine 'cmd', '/c', 'pnpm', 'test:unit'
+        commandLine 'cmd', '/c', 'pnpm', 'check'
     } else {
-        commandLine 'pnpm', 'test:unit'
+        commandLine 'pnpm', 'check'
     }
 }
 

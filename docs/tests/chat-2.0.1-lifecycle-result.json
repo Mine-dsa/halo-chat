@@ -1,0 +1,64 @@
+{
+    "suite":  "chat-2.0.1-lifecycle",
+    "base":  "http://127.0.0.1:18094",
+    "time":  "2026-12-20T14:41:29.7710746Z",
+    "passed":  11,
+    "failed":  0,
+    "checks":  [
+                   {
+                       "name":  "post-restart baseline: Halo is healthy and plugin is STARTED",
+                       "ok":  true,
+                       "detail":  "STARTED"
+                   },
+                   {
+                       "name":  "post-restart baseline: persisted data is loaded",
+                       "ok":  true,
+                       "detail":  "channels=3 messages=14 files=6/6"
+                   },
+                   {
+                       "name":  "post-restart baseline: new API and sync settings respond",
+                       "ok":  true,
+                       "detail":  "16/20"
+                   },
+                   {
+                       "name":  "disable: plugin reaches DISABLED/STOPPED",
+                       "ok":  true,
+                       "detail":  "DISABLED"
+                   },
+                   {
+                       "name":  "disable: public chat API is no longer served",
+                       "ok":  true,
+                       "detail":  "status=302"
+                   },
+                   {
+                       "name":  "enable: plugin restarts successfully",
+                       "ok":  true,
+                       "detail":  "STARTED"
+                   },
+                   {
+                       "name":  "enable: public API responds with preserved sync settings",
+                       "ok":  true,
+                       "detail":  "16"
+                   },
+                   {
+                       "name":  "uninstall: Console plugin record removed",
+                       "ok":  true,
+                       "detail":  "deleteStatus=200"
+                   },
+                   {
+                       "name":  "uninstall: persisted chat-data bytes are retained",
+                       "ok":  true,
+                       "detail":  "files=6"
+                   },
+                   {
+                       "name":  "reinstall: final JAR uploads again after uninstall",
+                       "ok":  true,
+                       "detail":  "2.0.1"
+                   },
+                   {
+                       "name":  "reinstall: plugin STARTED and new public API works",
+                       "ok":  true,
+                       "detail":  "STARTED"
+                   }
+               ]
+}

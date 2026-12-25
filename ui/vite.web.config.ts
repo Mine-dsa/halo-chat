@@ -1,6 +1,7 @@
 import { fileURLToPath, URL } from 'node:url'
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
+import Icons from 'unplugin-icons/vite'
 
 /**
  * Standalone front-site chat page. The plugin serves index.html from the
@@ -10,7 +11,7 @@ import vue from '@vitejs/plugin-vue'
 export default defineConfig({
   root: fileURLToPath(new URL('./src/web', import.meta.url)),
   base: '/plugins/halo-chat/assets/web/',
-  plugins: [vue()],
+  plugins: [vue(), Icons({ compiler: 'vue3' })],
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),

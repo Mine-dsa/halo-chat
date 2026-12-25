@@ -3,6 +3,7 @@ package cc.minedsa.halochat.service;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -26,7 +27,10 @@ import cc.minedsa.halochat.extension.ChatFile;
 import cc.minedsa.halochat.extension.ChatGuest;
 import cc.minedsa.halochat.extension.ChatMessage;
 import cc.minedsa.halochat.support.ChatException;
+import cc.minedsa.halochat.support.FileSignature;
+import cc.minedsa.halochat.support.MessageCursor;
 import cc.minedsa.halochat.support.RateLimiter;
+import cc.minedsa.halochat.support.TextRules;
 
 /**
  * Message creation, pagination, moderation and comment mirroring.
@@ -40,46 +44,104 @@ import cc.minedsa.halochat.support.RateLimiter;
 public class MessageService {
 
     private static final String INDEX_CHANNEL = "spec.channel";
+    private static final int MAX_SCAN_PAGES = 50;
+    private static final int MAX_PAGE_SIZE = 50;
 
     private final ReactiveExtensionClient client;
     private final ChannelService channelService;
     private final FileStore fileStore;
     private final SettingsService settingsService;
     private final ChatEventBus eventBus;
+    private final MessageRateLimitService messageRateLimitService;
     private final RateLimiter rateLimiter = new RateLimiter();
 
     public Mono<MessagePage> page(Identity identity, String channelName, Instant before, int limit) {
-        var size = Math.max(1, Math.min(limit <= 0 ? 30 : limit, 100));
+        return page(identity, channelName, before, null, limit);
+    }
+
+    public Mono<MessagePage> page(Identity identity, String channelName, Instant before,
+                                  String rawCursor, int limit) {
+        var size = Math.max(1, Math.min(limit <= 0 ? 16 : limit, MAX_PAGE_SIZE));
+        MessageCursor cursor;
+        if (StringUtils.hasText(rawCursor)) {
+            cursor = MessageCursor.decode(rawCursor);
+        } else {
+            cursor = before == null ? null : new MessageCursor(before, null);
+        }
         return channelService.requireReadable(identity, channelName)
-            .flatMap(channel -> {
-                var options = ListOptions.builder()
-                    .fieldQuery(Queries.equal(INDEX_CHANNEL, channelName));
-                if (before != null) {
-                    options.andQuery(Queries.lessThan("metadata.creationTimestamp", before));
+            .flatMap(channel -> collectOlder(channelName, cursor, size, 1, new ArrayList<>()));
+    }
+
+    private Mono<MessagePage> collectOlder(String channelName, MessageCursor cursor, int size,
+                                           int page, List<ChatMessage> collected) {
+        var options = ListOptions.builder()
+            .fieldQuery(Queries.equal(INDEX_CHANNEL, channelName));
+        if (cursor != null) {
+            if (cursor.name() == null) {
+                options.andQuery(Queries.lessThan("metadata.creationTimestamp", cursor.createdAt()));
+            } else {
+                // Include timestamp ties; the name tie-breaker filters the already seen ones.
+                options.andQuery(Queries.lessThan("metadata.creationTimestamp",
+                    cursor.createdAt(), true));
+            }
+        }
+        int batchSize = Math.max(size + 1, 20);
+        var sort = Sort.by(Sort.Order.desc("metadata.creationTimestamp"),
+            Sort.Order.desc("metadata.name"));
+        return client.listBy(ChatMessage.class, options.build(),
+                PageRequestImpl.of(page, batchSize, sort))
+            .flatMap(result -> {
+                var rawItems = result.getItems();
+                for (var message : rawItems) {
+                    if (isUnavailable(message)) {
+                        continue;
+                    }
+                    if (cursor != null && cursor.name() != null
+                        && cursor.isAtOrAfter(message.getMetadata().getCreationTimestamp(),
+                            message.getMetadata().getName())) {
+                        continue;
+                    }
+                    collected.add(message);
+                    if (collected.size() > size) {
+                        break;
+                    }
                 }
-                return client.listBy(ChatMessage.class, options.build(),
-                        PageRequestImpl.of(1, size + 1,
-                            Sort.by(Sort.Order.desc("metadata.creationTimestamp"))))
-                    .map(result -> {
-                        var items = new ArrayList<>(result.getItems());
-                        var hasMore = items.size() > size;
-                        if (hasMore) {
-                            items = new ArrayList<>(items.subList(0, size));
-                        }
-                        items.removeIf(message -> Boolean.TRUE.equals(message.getSpec().getDeleted())
-                            || message.getMetadata().getDeletionTimestamp() != null);
-                        var views = items.stream().map(this::toView).toList();
-                        var reversed = new ArrayList<>(views);
-                        java.util.Collections.reverse(reversed);
-                        return new MessagePage(reversed, hasMore);
-                    });
+                boolean rawHasMore = rawItems.size() == batchSize && page < MAX_SCAN_PAGES;
+                if (collected.size() > size || !rawHasMore) {
+                    return Mono.just(buildPage(collected, size));
+                }
+                return collectOlder(channelName, cursor, size, page + 1, collected);
             });
     }
 
-    public Mono<MessageView> createText(Identity identity, String channelName, String rawContent) {
-        return settingsService.general().flatMap(general -> {
+    private MessagePage buildPage(List<ChatMessage> collected, int size) {
+        boolean hasMore = collected.size() > size;
+        var items = hasMore ? new ArrayList<>(collected.subList(0, size)) : collected;
+        String nextCursor = null;
+        if (hasMore && !items.isEmpty()) {
+            var oldest = items.get(items.size() - 1);
+            nextCursor = MessageCursor.encode(oldest.getMetadata().getCreationTimestamp(),
+                oldest.getMetadata().getName());
+        }
+        var views = items.stream().map(this::toView).toList();
+        var reversed = new ArrayList<>(views);
+        java.util.Collections.reverse(reversed);
+        return new MessagePage(reversed, hasMore, nextCursor);
+    }
+
+    private static boolean isUnavailable(ChatMessage message) {
+        return Boolean.TRUE.equals(message.getSpec().getDeleted())
+            || message.getMetadata().getDeletionTimestamp() != null;
+    }
+
+    public Mono<MessageView> createText(Identity identity, String channelName, String rawContent,
+                                        String clientIp) {
+        return Mono.zip(settingsService.general(), settingsService.messageRateLimit())
+            .flatMap(tuple -> {
+            var general = tuple.getT1();
+            var messageLimit = tuple.getT2();
             var content = normalizeContent(rawContent, general.getMessageMaxLength());
-            return checkRateLimit(identity, general)
+            return checkSendAllowed(identity, general, messageLimit, clientIp)
                 .then(channelService.requirePostable(identity, channelName))
                 .flatMap(channel -> {
                     var message = newMessage(identity, channelName, content);
@@ -88,6 +150,14 @@ public class MessageService {
                         .flatMap(created -> afterCreate(created, identity));
                 });
         });
+    }
+
+    /** Shared admission check for built-in text messages and file messages. */
+    public Mono<Void> checkSendAllowed(Identity identity, ChatSettings.General general,
+                                       ChatSettings.MessageRateLimit messageLimit,
+                                       String clientIp) {
+        return checkRateLimit(identity, general)
+            .then(Mono.defer(() -> messageRateLimitService.check(messageLimit, clientIp)));
     }
 
     public Mono<MessageView> createAsUser(Identity admin, String channelName, String username,
@@ -128,7 +198,10 @@ public class MessageService {
             return client.create(message)
                 .flatMap(created -> {
                     file.getSpec().setMessageName(created.getMetadata().getName());
-                    return client.update(file).thenReturn(created);
+                    return client.update(file).thenReturn(created)
+                        .onErrorResume(error -> client.delete(created)
+                            .onErrorResume(ignored -> Mono.empty())
+                            .then(Mono.error(error)));
                 })
                 .flatMap(created -> afterCreate(created, identity));
         });
@@ -150,13 +223,19 @@ public class MessageService {
                     if (!admin && identity.isGuest()) {
                         return Mono.error(ChatException.forbidden("游客不能修改消息"));
                     }
-                    message.getSpec().setContent(content);
-                    message.getSpec().setEditedAt(Instant.now());
-                    message.getSpec().setEditedBy(identity == null ? "system" : identity.name());
-                    var annotations = safeAnnotations(message);
-                    annotations.put(Constants.ANNO_EDITED_BY,
-                        identity == null ? "system" : identity.name());
-                    return client.update(message);
+                    Mono<Void> accessCheck = admin ? Mono.empty()
+                        : channelService.requireReadable(identity, message.getSpec().getChannel()).then();
+                    return accessCheck.then(Mono.defer(() -> {
+                        message.getSpec().setContent(content);
+                        // Edited content always comes from a plain-text composer.
+                        message.getSpec().setContentType(ChatMessage.ContentType.TEXT);
+                        message.getSpec().setEditedAt(Instant.now());
+                        message.getSpec().setEditedBy(identity == null ? "system" : identity.name());
+                        var annotations = safeAnnotations(message);
+                        annotations.put(Constants.ANNO_EDITED_BY,
+                            identity == null ? "system" : identity.name());
+                        return client.update(message);
+                    }));
                 })
                 .flatMap(updated -> {
                     var view = toView(updated);
@@ -241,12 +320,11 @@ public class MessageService {
                     message.setSpec(messageSpec);
                     return client.create(message);
                 }))
-                .map(created -> {
-                    var view = toView(created);
+                .flatMap(saved -> {
+                    var view = toView(saved);
                     eventBus.emitMessage("message.created", channel.getMetadata().getName(), view);
-                    channelService.touchLastMessage(channel.getMetadata().getName(),
-                        Instant.now()).subscribe();
-                    return view;
+                    return channelService.touchLastMessage(channel.getMetadata().getName(),
+                        Instant.now()).thenReturn(view);
                 }));
     }
 
@@ -257,23 +335,66 @@ public class MessageService {
     }
 
     public Mono<AdminMessagePage> adminPage(String channelName, int page, int size) {
+        return adminPage(channelName, null, null, page, size);
+    }
+
+    public Mono<AdminMessagePage> adminPage(String channelName, String rawKeyword,
+                                            String rawSource, int page, int size) {
         var pageSize = Math.max(1, Math.min(size <= 0 ? 20 : size, 100));
+        var pageNo = Math.max(1, page);
         var options = ListOptions.builder()
             .fieldQuery(Queries.equal(INDEX_CHANNEL, channelName)).build();
-        return client.listBy(ChatMessage.class, options,
-                PageRequestImpl.of(Math.max(1, page), pageSize,
-                    Sort.by(Sort.Order.desc("metadata.creationTimestamp"))))
+        var sort = Sort.by(Sort.Order.desc("metadata.creationTimestamp"),
+            Sort.Order.desc("metadata.name"));
+        var keyword = rawKeyword == null ? "" : rawKeyword.strip().toLowerCase(Locale.ROOT);
+        if (keyword.length() > 100) {
+            throw ChatException.badRequest("搜索关键词不能超过 100 个字符");
+        }
+        var source = rawSource == null ? "" : rawSource.strip().toUpperCase(Locale.ROOT);
+        if (!source.isEmpty() && !List.of("BUILTIN", "COMMENT", "ADMIN").contains(source)) {
+            throw ChatException.badRequest("未知的消息来源筛选条件");
+        }
+        if (keyword.isEmpty() && source.isEmpty()) {
+            return client.listBy(ChatMessage.class, options,
+                    PageRequestImpl.of(pageNo, pageSize, sort))
+                .map(result -> {
+                    var rawItems = result.getItems();
+                    var visibleItems = rawItems.stream()
+                        .filter(message -> !isUnavailable(message))
+                        .map(this::toView).toList();
+                    var hidden = rawItems.size() - visibleItems.size();
+                    return new AdminMessagePage(visibleItems, result.getPage(), result.getSize(),
+                        Math.max(0, result.getTotal() - hidden));
+                });
+        }
+        // Full-text search is explicit and scoped to one channel. It scans that
+        // channel only, then paginates the filtered snapshot consistently.
+        return client.listAll(ChatMessage.class, options, sort)
+            .filter(message -> !isUnavailable(message))
+            .filter(message -> source.isEmpty()
+                || source.equals(message.getSpec().getSource() == null
+                    ? "BUILTIN" : message.getSpec().getSource().name()))
+            .filter(message -> keyword.isEmpty() || matches(message, keyword))
+            .collectList()
             .map(result -> {
-                var rawItems = result.getItems();
-                var visibleItems = rawItems.stream()
-                    .filter(message -> message.getMetadata().getDeletionTimestamp() == null)
-                    .map(this::toView).toList();
-                // Terminating resources can still be part of the page total until
-                // Halo's GC removes them; do not show them to the administrator.
-                var hidden = rawItems.size() - visibleItems.size();
-                return new AdminMessagePage(visibleItems, result.getPage(), result.getSize(),
-                    Math.max(0, result.getTotal() - hidden));
+                int total = result.size();
+                int from = Math.min((pageNo - 1) * pageSize, total);
+                int to = Math.min(from + pageSize, total);
+                var views = result.subList(from, to).stream().map(this::toView).toList();
+                return new AdminMessagePage(views, pageNo, pageSize, total);
             });
+    }
+
+    private static boolean matches(ChatMessage message, String loweredKeyword) {
+        var spec = message.getSpec();
+        return contains(spec.getContent(), loweredKeyword)
+            || contains(spec.getSenderDisplayName(), loweredKeyword)
+            || contains(spec.getSenderName(), loweredKeyword)
+            || contains(spec.getSourceName(), loweredKeyword);
+    }
+
+    private static boolean contains(String value, String loweredKeyword) {
+        return value != null && value.toLowerCase(Locale.ROOT).contains(loweredKeyword);
     }
 
     public Mono<Long> countByChannel(String channelName) {
@@ -293,8 +414,7 @@ public class MessageService {
                 attachment.getName(),
                 attachment.getSize(),
                 attachment.getMediaType(),
-                attachment.getMediaType() != null
-                    && attachment.getMediaType().startsWith("image/"),
+                FileSignature.inlineImageType(attachment.getMediaType()) != null,
                 "/apis/" + Constants.PUBLIC_API_GROUP + "/" + Constants.API_VERSION
                     + "/files/" + attachment.getFileRef(),
                 Boolean.TRUE.equals(attachment.getExpired())))
@@ -348,22 +468,28 @@ public class MessageService {
     private Mono<MessageView> afterCreate(ChatMessage message, Identity identity) {
         var view = toView(message);
         eventBus.emitMessage("message.created", message.getSpec().getChannel(), view);
-        channelService.touchLastMessage(message.getSpec().getChannel(),
+        Mono<Void> touch = channelService.touchLastMessage(message.getSpec().getChannel(),
             message.getMetadata().getCreationTimestamp() == null
-                ? Instant.now() : message.getMetadata().getCreationTimestamp()).subscribe();
-        if (identity != null && identity.isGuest()) {
-            client.fetch(ChatGuest.class, identity.name())
-                .flatMap(guest -> {
-                    var spec = guest.getSpec();
-                    spec.setMessageCount((spec.getMessageCount() == null
-                        ? 0L : spec.getMessageCount()) + 1);
-                    spec.setLastSeenAt(Instant.now());
-                    return client.update(guest);
-                })
-                .subscribe(ignored -> {
-                }, error -> log.debug("Failed to update guest message count", error));
-        }
-        return Mono.just(view);
+                ? Instant.now() : message.getMetadata().getCreationTimestamp());
+        Mono<Void> guestUpdate = identity != null && identity.isGuest()
+            ? incrementGuest(identity) : Mono.empty();
+        return touch.then(guestUpdate).thenReturn(view);
+    }
+
+    private Mono<Void> incrementGuest(Identity identity) {
+        return client.fetch(ChatGuest.class, identity.name())
+            .flatMap(guest -> {
+                var spec = guest.getSpec();
+                spec.setMessageCount((spec.getMessageCount() == null
+                    ? 0L : spec.getMessageCount()) + 1);
+                spec.setLastSeenAt(Instant.now());
+                return client.update(guest);
+            })
+            .onErrorResume(error -> {
+                log.debug("Failed to update guest message count", error);
+                return Mono.empty();
+            })
+            .then();
     }
 
     private Mono<Void> checkRateLimit(Identity identity, ChatSettings.General general) {
@@ -385,20 +511,9 @@ public class MessageService {
     }
 
     private String normalizeContent(String rawContent, Integer maxLength) {
-        var content = rawContent == null ? "" : rawContent.strip();
-        if (content.isEmpty()) {
-            throw ChatException.badRequest("消息内容不能为空");
-        }
-        content = content.replace("\r\n", "\n");
-        if (content.codePoints().anyMatch(codePoint ->
-            Character.isISOControl(codePoint) && codePoint != '\n' && codePoint != '\t')) {
-            throw ChatException.badRequest("消息内容包含非法字符");
-        }
         var limit = maxLength == null ? 2000 : maxLength;
-        if (content.length() > limit) {
-            throw ChatException.badRequest("消息不能超过 " + limit + " 个字符");
-        }
-        return content;
+        return TextRules.required(rawContent, limit, "消息内容不能为空",
+            "消息不能超过 " + limit + " 个字符");
     }
 
     private Mono<Void> deleteAttachments(ChatMessage message) {
@@ -428,11 +543,12 @@ public class MessageService {
             .then();
     }
 
-    private boolean isAuthor(Identity identity, ChatMessage message) {
-        if (identity == null || !identity.isAuthenticated()) {
+    static boolean isAuthor(Identity identity, ChatMessage message) {
+        if (identity == null || !identity.isUser()) {
             return false;
         }
-        if (message.getSpec().getSource() == ChatMessage.SourceType.COMMENT) {
+        if (message.getSpec().getSenderType() != ChatMessage.SenderType.USER
+            || message.getSpec().getSource() != ChatMessage.SourceType.BUILTIN) {
             return false;
         }
         return Objects.equals(identity.name(), message.getSpec().getSenderName());
@@ -470,7 +586,7 @@ public class MessageService {
     }
 
     /** One page of messages, ordered oldest to newest. */
-    public record MessagePage(List<MessageView> items, boolean hasMore) {
+    public record MessagePage(List<MessageView> items, boolean hasMore, String nextCursor) {
     }
 
     /** One page of messages for the admin table. */

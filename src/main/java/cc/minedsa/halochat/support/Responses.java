@@ -5,6 +5,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.reactive.function.server.ServerResponse;
+import org.springframework.web.server.ServerWebInputException;
 import reactor.core.publisher.Mono;
 
 /**
@@ -26,6 +27,8 @@ public final class Responses {
     public static Mono<ServerResponse> guarded(Supplier<Mono<ServerResponse>> body) {
         return Mono.defer(body)
             .onErrorResume(ChatException.class, Responses::problem)
+            .onErrorResume(ServerWebInputException.class, error ->
+                problem(ChatException.badRequest("请求参数格式不正确")))
             .onErrorResume(error -> {
                 log.error("Chat API request failed", error);
                 var detail = ProblemDetail.forStatusAndDetail(
@@ -33,6 +36,7 @@ public final class Responses {
                 detail.setTitle(HttpStatus.INTERNAL_SERVER_ERROR.getReasonPhrase());
                 return ServerResponse.status(HttpStatus.INTERNAL_SERVER_ERROR)
                     .contentType(MediaType.APPLICATION_JSON)
+                    .header("X-Content-Type-Options", "nosniff")
                     .bodyValue(detail);
             });
     }
@@ -42,16 +46,22 @@ public final class Responses {
         detail.setTitle(exception.getStatus().getReasonPhrase());
         return ServerResponse.status(exception.getStatus())
             .contentType(MediaType.APPLICATION_JSON)
+            .header("X-Content-Type-Options", "nosniff")
             .bodyValue(detail);
     }
 
     public static Mono<ServerResponse> json(Object body) {
-        return ServerResponse.ok().contentType(MediaType.APPLICATION_JSON).bodyValue(body);
+        return ServerResponse.ok().contentType(MediaType.APPLICATION_JSON)
+            .header("X-Content-Type-Options", "nosniff")
+            .header("Cache-Control", "no-store")
+            .bodyValue(body);
     }
 
     public static Mono<ServerResponse> created(Object body) {
         return ServerResponse.status(HttpStatus.CREATED)
             .contentType(MediaType.APPLICATION_JSON)
+            .header("X-Content-Type-Options", "nosniff")
+            .header("Cache-Control", "no-store")
             .bodyValue(body);
     }
 }

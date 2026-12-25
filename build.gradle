@@ -11,11 +11,12 @@ repositories {
 }
 
 dependencies {
-    implementation platform('run.halo.tools.platform:plugin:2.27.1')
+    implementation platform('run.halo.tools.platform:plugin:2.27.3')
     compileOnly 'run.halo.app:api'
 
     testImplementation 'run.halo.app:api'
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'io.projectreactor:reactor-test'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
@@ -39,7 +40,19 @@ tasks.named('generatePluginComponentsIdx') {
 }
 
 halo {
-    version = '2.27.1'
+    version = '2.27.3'
+}
+
+haloPlugin {
+    mainClass.set('cc.minedsa.halochat.ChatPlugin')
+}
+
+tasks.named('jar') {
+    manifest {
+        // devtools 0.8.0 captures BasePlugin before the extension is configured;
+        // write the real entry class explicitly after its customizer runs.
+        attributes('Plugin-Main-Class': 'cc.minedsa.halochat.ChatPlugin')
+    }
 }
 
 tasks.register('processUiResources', Copy) {
@@ -58,4 +71,36 @@ tasks.register('processWebResources', Copy) {
 
 tasks.named('classes') {
     dependsOn tasks.named('processUiResources'), tasks.named('processWebResources')
+}
+
+// Gradle passes the test-worker classpath through a Java @argfile which is
+// decoded with the Windows ANSI code page. This workspace path contains
+// non-ASCII characters, so tests run from an ASCII-staged copy of the classes.
+def asciiTestDir = new File(rootProject.projectDir.parentFile.parentFile,
+    "halo-test/${project.name}")
+
+tasks.register('cleanAsciiTestClasses', Delete) {
+    delete asciiTestDir
+}
+
+tasks.register('asciiTestClasses', Copy) {
+    dependsOn tasks.named('testClasses'), tasks.named('cleanAsciiTestClasses')
+    from(sourceSets.main.output) {
+        into 'main'
+    }
+    from(sourceSets.test.output) {
+        into 'test'
+    }
+    into new File(asciiTestDir, 'classes')
+}
+
+tasks.named('test').configure {
+    dependsOn tasks.named('asciiTestClasses')
+    testClassesDirs = files(new File(asciiTestDir, 'classes/test'))
+    classpath = files(
+        new File(asciiTestDir, 'classes/test'),
+        new File(asciiTestDir, 'classes/main')
+    ) + configurations.testRuntimeClasspath.filter {
+        !it.absolutePath.startsWith(project.buildDir.absolutePath)
+    }
 }

@@ -32,6 +32,18 @@ public class ChatPageRouter {
 
     private static final String PAGE_PATH = "static/web/index.html";
     private static final String PAGE_URL = "/plugins/halo-chat/";
+    private static final String CONTENT_SECURITY_POLICY = String.join("; ",
+        "default-src 'self'",
+        "script-src 'self'",
+        "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' data: https:",
+        "font-src 'self' data:",
+        "connect-src 'self'",
+        "frame-src 'self'",
+        "object-src 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+        "frame-ancestors 'self'");
     private final AtomicReference<String> cachedPage = new AtomicReference<>();
 
     @Bean
@@ -86,6 +98,11 @@ public class ChatPageRouter {
         return ServerResponse.ok()
             .contentType(new MediaType(MediaType.TEXT_HTML, StandardCharsets.UTF_8))
             .cacheControl(CacheControl.noCache())
+            .header("Content-Security-Policy", CONTENT_SECURITY_POLICY)
+            .header("X-Content-Type-Options", "nosniff")
+            .header("X-Frame-Options", "SAMEORIGIN")
+            .header("Referrer-Policy", "same-origin")
+            .header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
             .bodyValue(content);
     }
 }

@@ -62,17 +62,20 @@ public class PermissionService {
 
     private List<String> uiPermissions(Role role) {
         var annotations = MetadataUtil.nullSafeAnnotations(role);
-        var value = annotations.get(Role.UI_PERMISSIONS_AGGREGATED_ANNO);
-        if (value == null) {
-            value = annotations.get(Role.UI_PERMISSIONS_ANNO);
-        }
-        if (value == null) {
-            return List.of();
-        }
         var permissions = new ArrayList<String>();
-        var matcher = JSON_STRING.matcher(value);
-        while (matcher.find()) {
-            permissions.add(matcher.group(1));
+        // Templates expose raw permissions, while Halo may also write an empty
+        // aggregated list onto role templates. Inspect both annotations.
+        for (var key : List.of(Role.UI_PERMISSIONS_ANNO, Role.UI_PERMISSIONS_AGGREGATED_ANNO)) {
+            var value = annotations.get(key);
+            if (value == null) {
+                continue;
+            }
+            var matcher = JSON_STRING.matcher(value);
+            while (matcher.find()) {
+                if (!permissions.contains(matcher.group(1))) {
+                    permissions.add(matcher.group(1));
+                }
+            }
         }
         return permissions;
     }

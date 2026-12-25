@@ -1,0 +1,409 @@
+{
+  "command": "fresh-test",
+  "base": "http://127.0.0.1:18094",
+  "time": "2026-12-20T13:58:55.231Z",
+  "passed": 80,
+  "failed": 0,
+  "results": [
+    {
+      "name": "Halo 2.27.3 health endpoint responds",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "new standalone page is served",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "standalone page sends security headers",
+      "ok": true,
+      "detail": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
+    },
+    {
+      "name": "super admin resolves as USER with canManage",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "sync defaults are 16 / 20 messages",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "anonymous identity resolves",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "anonymous cannot access admin API",
+      "ok": true,
+      "detail": "302"
+    },
+    {
+      "name": "create ordinary user QA Alice",
+      "ok": true,
+      "detail": "200 {\"apiVersion\":\"v1alpha1\",\"kind\":\"User\",\"metadata\":{\"annotations\":{\"halo.run/request-to-update\":\"2026-12-20T13:58:49.339024200Z\"},\"creationTimestamp\":\"2026-12-20"
+    },
+    {
+      "name": "create ordinary user QA Bob",
+      "ok": true,
+      "detail": "200 {\"apiVersion\":\"v1alpha1\",\"kind\":\"User\",\"metadata\":{\"annotations\":{\"halo.run/request-to-update\":\"2026-12-20T13:58:49.400789Z\"},\"creationTimestamp\":\"2026-12-20T13"
+    },
+    {
+      "name": "create ordinary user QA Chat Manager",
+      "ok": true,
+      "detail": "200 {\"apiVersion\":\"v1alpha1\",\"kind\":\"User\",\"metadata\":{\"annotations\":{\"halo.run/request-to-update\":\"2026-12-20T13:58:49.454799Z\"},\"creationTimestamp\":\"2026-12-20T13"
+    },
+    {
+      "name": "ordinary signed-in user resolves through public API",
+      "ok": true,
+      "detail": "{\"type\":\"USER\",\"name\":\"qaalice129262\",\"displayName\":\"QA Alice\",\"canManage\":false,\"guestEnabled\":true,\"guestUploadEnabled\":false,\"messageMaxLength\":2000,\"guestNameMaxLength\":20,\"composerMode\":\"BUILTIN\",\"maxFileSize\":104857600,\"maxTotalSize\":1073741824,\"expireDays\":0,\"initialMessageWindow\":16,\"historyBatchSize\":20,\"commentWidgetAvailable\":true}"
+    },
+    {
+      "name": "ordinary user cannot access admin API",
+      "ok": true,
+      "detail": "403"
+    },
+    {
+      "name": "bind delegated chat-manage role template to test user",
+      "ok": true,
+      "detail": "200 "
+    },
+    {
+      "name": "delegated chat manager sees plugin manage permission",
+      "ok": true,
+      "detail": "{\"type\":\"USER\",\"name\":\"qamanager129262\",\"displayName\":\"QA Chat Manager\",\"canManage\":true,\"guestEnabled\":true,\"guestUploadEnabled\":false,\"messageMaxLength\":2000,\"guestNameMaxLength\":20,\"composerMode\":\"BUILTIN\",\"maxFileSize\":104857600,\"maxTotalSize\":1073741824,\"expireDays\":0,\"initialMessageWindow\":16,\"historyBatchSize\":20,\"commentWidgetAvailable\":true}"
+    },
+    {
+      "name": "delegated chat manager can read overview",
+      "ok": true,
+      "detail": "200 {\"channelCount\":1,\"groupCount\":0,\"topicCount\":0,\"messageCount\":0,\"fileCount\":0,\"storage\":{\"usedBytes\":0,\"maxFileSize\":104857600,\"maxTotalSize\":1073741824,\"expir"
+    },
+    {
+      "name": "delegated chat manager can read settings",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "delegated manager user search works and hides email",
+      "ok": true,
+      "detail": "200 {\"items\":[{\"name\":\"qaalice129262\",\"displayName\":\"QA Alice\"}]}"
+    },
+    {
+      "name": "delegated manager storage stats omit server paths",
+      "ok": true,
+      "detail": "200 {\"usedBytes\":0,\"maxFileSize\":104857600,\"maxTotalSize\":1073741824,\"expireDays\":0,\"diskUsedBytes\":0}"
+    },
+    {
+      "name": "delegated manager can list files",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "delegated manager can run maintenance cleanup",
+      "ok": true,
+      "detail": "200 {\"tempFiles\":0,\"expiredFiles\":0,\"inactiveGuests\":0}"
+    },
+    {
+      "name": "delegated manager creates channel",
+      "ok": true,
+      "detail": "201 {\"name\":\"chat-channel-dbq00rxg\",\"type\":\"TOPIC\",\"displayName\":\"QA Lifecycle 129262\",\"description\":\"created by delegated manager\",\"owner\":\"qamanager129262\",\"visibility\":\"EVERYONE\",\"p"
+    },
+    {
+      "name": "delegated manager edits channel",
+      "ok": true,
+      "detail": "200 {\"name\":\"chat-channel-dbq00rxg\",\"type\":\"TOPIC\",\"displayName\":\"QA Lifecycle Renamed 129262\",\"description\":\"updated\",\"owner\":\"qamanager129262\",\"visibility\":\"EVERY"
+    },
+    {
+      "name": "delegated manager updates announcement",
+      "ok": true,
+      "detail": "200 {\"name\":\"chat-channel-dbq00rxg\",\"type\":\"TOPIC\",\"displayName\":\"QA Lifecycle Renamed 129262\",\"description\":\"updated\",\"owner\":\"qamanager129262\",\"visibility\":\"EVERY"
+    },
+    {
+      "name": "delegated manager clears announcement",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "delegated manager sends as a user",
+      "ok": true,
+      "detail": "201 {\"name\":\"chat-msg-dccrtwzk\",\"channel\":\"chat-channel-dbq00rxg\",\"senderType\":\"USER\",\"senderName\":\"qaalice129262\",\"senderDisplayName\":\"QA Alice\",\"contentType\":\"TEX"
+    },
+    {
+      "name": "target user cannot edit admin-impersonated message",
+      "ok": true,
+      "detail": "403"
+    },
+    {
+      "name": "delegated manager edits message",
+      "ok": true,
+      "detail": "200 {\"name\":\"chat-msg-dccrtwzk\",\"channel\":\"chat-channel-dbq00rxg\",\"senderType\":\"USER\",\"senderName\":\"qaalice129262\",\"senderDisplayName\":\"QA Alice\",\"contentType\":\"TEX"
+    },
+    {
+      "name": "admin message search and source filter work",
+      "ok": true,
+      "detail": "200 {\"items\":[{\"name\":\"chat-msg-dccrtwzk\",\"channel\":\"chat-channel-dbq00rxg\",\"senderType\":\"USER\",\"senderName\":\"qaalice129262\",\"senderDisplayName\":\"QA Alice\",\"contentType\":\"TEXT\",\"content\":\"ADMIN-EDITED-129262\",\"attachments\":[],\"source\":\"ADMIN\",\""
+    },
+    {
+      "name": "delegated manager deletes message",
+      "ok": true,
+      "detail": "204"
+    },
+    {
+      "name": "delegated manager clears channel messages",
+      "ok": true,
+      "detail": "204"
+    },
+    {
+      "name": "delegated manager dissolves channel",
+      "ok": true,
+      "detail": "204"
+    },
+    {
+      "name": "dissolved channel no longer readable",
+      "ok": true,
+      "detail": "404"
+    },
+    {
+      "name": "guest session created with signed cookie",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "guest identity resolved from signed cookie",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "reserved guest nickname is rejected",
+      "ok": true,
+      "detail": "400"
+    },
+    {
+      "name": "reserved Chinese guest nickname is rejected",
+      "ok": true,
+      "detail": "400"
+    },
+    {
+      "name": "anonymous without guest session cannot send",
+      "ok": true,
+      "detail": "401"
+    },
+    {
+      "name": "valid guest can send to public channel",
+      "ok": true,
+      "detail": "201 {\"name\":\"chat-msg-sk2odkqg\",\"channel\":\"public\",\"senderType\":\"GUEST\",\"senderName\":\"chat-guest-fll5d6mb\",\"senderDisplayName\":\"新鲜游客\",\"contentType\":\"TEXT\",\"content\""
+    },
+    {
+      "name": "create AUTHENTICATED channel with broad post policy for negative test",
+      "ok": true,
+      "detail": "201"
+    },
+    {
+      "name": "guest cannot post to authenticated channel despite postPolicy=EVERYONE",
+      "ok": true,
+      "detail": "403"
+    },
+    {
+      "name": "create MEMBERS channel with alice",
+      "ok": true,
+      "detail": "201 {\"name\":\"chat-channel-rzt4aftn\",\"type\":\"GROUP\",\"displayName\":\"QA Members 129262\",\"description\":\"private members only\",\"owner\":\"admin\",\"visibility\":\"MEMBERS\",\"po"
+    },
+    {
+      "name": "non-member cannot read members-only channel",
+      "ok": true,
+      "detail": "403"
+    },
+    {
+      "name": "non-member cannot post to members-only channel",
+      "ok": true,
+      "detail": "403"
+    },
+    {
+      "name": "member can read/post members-only channel",
+      "ok": true,
+      "detail": "201 {\"name\":\"chat-msg-n7m40s54\",\"channel\":\"chat-channel-rzt4aftn\",\"senderType\":\"USER\",\"senderName\":\"qaalice129262\",\"senderDisplayName\":\"QA Alice\",\"contentType\":\"TEX"
+    },
+    {
+      "name": "guest cannot read members-only channel metadata",
+      "ok": true,
+      "detail": "403"
+    },
+    {
+      "name": "ordinary user sends own message",
+      "ok": true,
+      "detail": "201"
+    },
+    {
+      "name": "another user cannot edit message",
+      "ok": true,
+      "detail": "403"
+    },
+    {
+      "name": "another user cannot delete message",
+      "ok": true,
+      "detail": "403"
+    },
+    {
+      "name": "author edits own message and it becomes plain text",
+      "ok": true,
+      "detail": "200 {\"name\":\"chat-msg-ezl4o55i\",\"channel\":\"public\",\"senderType\":\"USER\",\"senderName\":\"qaalice129262\",\"senderDisplayName\":\"QA Alice\",\"contentType\":\"TEXT\",\"content\":\"<b>ALICE-EDITED-12926"
+    },
+    {
+      "name": "guest cannot delete even own message",
+      "ok": true,
+      "detail": "403"
+    },
+    {
+      "name": "author deletes own message",
+      "ok": true,
+      "detail": "204"
+    },
+    {
+      "name": "server clamps out-of-range sync settings",
+      "ok": true,
+      "detail": "200 {\"guestEnabled\":true,\"guestNameMaxLength\":20,\"guestRateLimit\":20,\"guestUploadEnabled\":false,\"historyBatchSize\":50,\"initialMessageWindow\":5,\"messageMaxLength\":2000,\"userRateLimit\":120}"
+    },
+    {
+      "name": "admin can tune initial window and history batch",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "tuned sync values reach public identity",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "pagination channel created",
+      "ok": true,
+      "detail": "201"
+    },
+    {
+      "name": "seeded 25 messages for progressive sync",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "initial page returns only the configured 8 newest messages",
+      "ok": true,
+      "detail": "200 len=8 more=true"
+    },
+    {
+      "name": "initial page is sorted oldest-to-newest for rendering",
+      "ok": true,
+      "detail": "PAGE-18-129262 .. PAGE-25-129262"
+    },
+    {
+      "name": "progressive cursor pages load 7 at a time without overlap",
+      "ok": true,
+      "detail": "{\"pages\":4,\"seen\":25,\"overlap\":false,\"hasMore\":false}"
+    },
+    {
+      "name": "tampered cursor is rejected",
+      "ok": true,
+      "detail": "400"
+    },
+    {
+      "name": "legacy before parameter remains supported",
+      "ok": true,
+      "detail": "200 len=7"
+    },
+    {
+      "name": "valid PNG upload is detected as inline raster",
+      "ok": true,
+      "detail": "201 {\"name\":\"chat-msg-avfigmqh\",\"channel\":\"public\",\"senderType\":\"USER\",\"senderName\":\"qaalice129262\",\"senderDisplayName\":\"QA Alice\",\"contentType\":\"TEXT\",\"content\":\"\",\"attachments\":[{\"fileRef\":\"chat-file-4p"
+    },
+    {
+      "name": "PNG download matches bytes with safe inline headers",
+      "ok": true,
+      "detail": "200 image/png inline; filename=\"pixel.png\"; filename*=UTF-8''pixel.png"
+    },
+    {
+      "name": "plain text upload is stored as opaque attachment",
+      "ok": true,
+      "detail": "201 {\"name\":\"chat-msg-kui8msxh\",\"channel\":\"public\",\"senderType\":\"USER\",\"senderName\":\"qaalice129262\",\"senderDisplayName\":\"QA Alice\",\"contentType\":\"TEXT\",\"content\":\"\",\"attachments\":[{\"fi"
+    },
+    {
+      "name": "opaque attachment uses octet-stream + attachment disposition",
+      "ok": true,
+      "detail": "application/octet-stream attachment; filename=\"note.txt\"; filename*=UTF-8''note.txt"
+    },
+    {
+      "name": "active HTML upload extension rejected",
+      "ok": true,
+      "detail": "400"
+    },
+    {
+      "name": "SVG upload extension rejected",
+      "ok": true,
+      "detail": "400"
+    },
+    {
+      "name": "HTML disguised as .png is never marked as inline image",
+      "ok": true,
+      "detail": "201 {\"name\":\"chat-msg-3xvn1zan\",\"channel\":\"public\",\"senderType\":\"USER\",\"senderName\":\"qaalice129262\",\"senderDisplayName\":\"QA Alice\",\"contentType\":\"TEXT\",\"content\":\"\",\"attachments\":[{\"fi"
+    },
+    {
+      "name": "anonymous upload is rejected",
+      "ok": true,
+      "detail": "401"
+    },
+    {
+      "name": "guest upload without auth not silently accepted",
+      "ok": true,
+      "detail": "401"
+    },
+    {
+      "name": "guest upload disabled by setting",
+      "ok": true,
+      "detail": "400"
+    },
+    {
+      "name": "temporarily set single-file limit to 1 MB",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "multipart bytes over single-file limit are rejected with 413",
+      "ok": true,
+      "detail": "413 {\"detail\":\"文件超过单文件大小限制\",\"status\":413,\"title\":\"Payload Too Large\"}"
+    },
+    {
+      "name": "rejected oversized upload leaves quota unchanged",
+      "ok": true,
+      "detail": "131 -> 131"
+    },
+    {
+      "name": "SSE stream opens with no-store headers",
+      "ok": true,
+      "detail": "200 text/event-stream;charset=UTF-8 no-store"
+    },
+    {
+      "name": "SSE delivers realtime message event with payload",
+      "ok": true,
+      "detail": "\"QA Alice\",\"contentType\":\"TEXT\",\"content\":\"SSE-TOKEN-129262\",\"attachments\":[],\"source\":\"BUILTIN\",\"onBehalf\":false,\"createdAt\":\"2026-12-20T13:58:54.166633600Z\"},\"at\":\"2026-12-20T13:58:54.167632700Z\"}\n\n"
+    },
+    {
+      "name": "per-identity SSE connection cap enforced",
+      "ok": true,
+      "detail": "4 opened, fifth=429 {\"detail\":\"实时连接数已达上限，请关闭多余页面后重试\",\"status\":429,\"title\":\"Too Many Requests\"}"
+    },
+    {
+      "name": "SSE slot released when clients disconnect",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "delegated manager deletes file",
+      "ok": true,
+      "detail": "204"
+    },
+    {
+      "name": "deleted file is no longer downloadable",
+      "ok": true,
+      "detail": "404"
+    }
+  ]
+}

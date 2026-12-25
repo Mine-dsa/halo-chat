@@ -1,8 +1,14 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { Me, Message } from '../core/types'
-import { formatSize, formatTime } from '../core/format'
+import IconClock from '~icons/ri/time-line'
+import IconDelete from '~icons/ri/delete-bin-line'
+import IconFile from '~icons/ri/file-text-line'
+import IconShield from '~icons/ri/shield-check-line'
+import IconComment from '~icons/ri/question-answer-line'
+import { formatClock, formatSize } from '../core/format'
+import { canDeleteOwnMessage, isOwnMessage } from '../core/messages'
 import { sanitizeHtml } from '../core/sanitize'
+import type { Me, Message } from '../core/types'
 import UserAvatar from './UserAvatar.vue'
 
 const props = defineProps<{
@@ -15,57 +21,41 @@ const emit = defineEmits<{
   preview: [url: string]
 }>()
 
-const own = computed(() => {
-  if (!props.me || props.me.type === 'ANONYMOUS') {
-    return false
-  }
-  if (props.message.senderType !== 'USER' && props.message.senderType !== 'GUEST') {
-    return false
-  }
-  return props.me.name === props.message.senderName
-})
-
-const canDelete = computed(
-  () =>
-    own.value &&
-    props.me?.type === 'USER' &&
-    props.message.source !== 'COMMENT' &&
-    props.message.senderType !== 'SYSTEM',
-)
-
+const own = computed(() => isOwnMessage(props.message, props.me))
+const canDelete = computed(() => canDeleteOwnMessage(props.message, props.me))
 const htmlContent = computed(() =>
   props.message.contentType === 'HTML' ? sanitizeHtml(props.message.content) : '',
 )
-
 const attachments = computed(() => props.message.attachments || [])
+const senderLabel = computed(
+  () => props.message.senderDisplayName || props.message.senderName || '匿名用户',
+)
 </script>
 
 <template>
-  <div class="hc-message" :class="{ 'is-own': own }">
+  <article class="hc-message" :class="{ 'is-own': own }" :aria-label="`${senderLabel} 的消息`">
     <UserAvatar
       :name="message.senderName"
       :display-name="message.senderDisplayName"
       :src="message.senderAvatar"
-      :size="36"
+      :size="38"
     />
     <div class="hc-message__body">
-      <div class="hc-message__head">
-        <span class="hc-message__name">
-          {{ message.senderDisplayName || message.senderName || '匿名' }}
-        </span>
-        <span>{{ formatTime(message.createdAt) }}</span>
-        <span v-if="message.editedAt" style="color: #9ca3af">已编辑</span>
-      </div>
+      <header class="hc-message__head">
+        <span class="hc-message__name">{{ senderLabel }}</span>
+        <time class="hc-message__time" :datetime="message.createdAt">{{ formatClock(message.createdAt) }}</time>
+        <span v-if="message.editedAt" class="hc-message__edited">已编辑</span>
+      </header>
+
       <div
         v-if="message.content"
         class="hc-message__bubble"
         :class="{ 'is-html': message.contentType === 'HTML' }"
       >
-        <template v-if="message.contentType === 'HTML'">
-          <div v-html="htmlContent" />
-        </template>
+        <div v-if="message.contentType === 'HTML'" class="hc-richtext" v-html="htmlContent" />
         <template v-else>{{ message.content }}</template>
       </div>
+
       <div v-if="attachments.length" class="hc-attachments">
         <template v-for="attachment in attachments" :key="attachment.fileRef">
           <img
@@ -81,32 +71,39 @@ const attachments = computed(() => props.message.attachments || [])
             class="hc-attachment"
             :href="attachment.url"
             target="_blank"
-            rel="noopener"
+            rel="noopener noreferrer"
           >
-            <span class="hc-attachment__icon">📄</span>
+            <span class="hc-attachment__icon"><IconFile /></span>
             <span class="hc-attachment__body">
               <span class="hc-attachment__name">{{ attachment.name }}</span>
-              <span class="hc-attachment__meta">{{ formatSize(attachment.size) }}</span>
+              <span class="hc-attachment__meta">{{ formatSize(attachment.size) }} · 点击下载</span>
             </span>
           </a>
-          <div v-else class="hc-attachment">
-            <span class="hc-attachment__icon">🗑️</span>
+          <div v-else class="hc-attachment is-expired">
+            <span class="hc-attachment__icon"><IconClock /></span>
             <span class="hc-attachment__body">
               <span class="hc-attachment__name">{{ attachment.name }}</span>
-              <span class="hc-attachment__meta hc-attachment__expired">文件已过期</span>
+              <span class="hc-attachment__meta">文件已过期</span>
             </span>
           </div>
         </template>
       </div>
-      <div class="hc-message__foot">
+
+      <footer v-if="message.source === 'COMMENT' || message.onBehalf || canDelete" class="hc-message__foot">
         <span class="hc-message__badges">
-          <span v-if="message.source === 'COMMENT'" class="hc-chip">来自评论</span>
-          <span v-if="message.onBehalf" class="hc-chip hc-chip--warn">管理员代发</span>
+          <span v-if="message.source === 'COMMENT'" class="hc-chip"><IconComment /> 评论同步</span>
+          <span v-if="message.onBehalf" class="hc-chip hc-chip--accent"><IconShield /> 管理员代发</span>
         </span>
-        <button v-if="canDelete" class="hc-message__delete" @click="emit('delete', message)">
+        <button
+          v-if="canDelete"
+          class="hc-message__delete"
+          type="button"
+          @click="emit('delete', message)"
+        >
+          <IconDelete />
           删除
         </button>
-      </div>
+      </footer>
     </div>
-  </div>
+  </article>
 </template>

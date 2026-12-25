@@ -5,32 +5,42 @@ export interface EventSubscription {
 }
 
 /**
- * Subscribes to the chat SSE endpoint. Returns a disposable handle.
+ * Subscribes to the channel SSE stream with bounded exponential backoff.
+ * EventSource handles reconnects itself, but owning the timer lets us reset on
+ * real open events and stop cleanly when switching channels.
  */
 export function subscribeEvents(
-  channel: string,
+  url: string,
   onEvent: (event: ChatEvent) => void,
   onStatus?: (connected: boolean) => void,
 ): EventSubscription {
   let closed = false
   let source: EventSource | null = null
+  let retryTimer: number | null = null
+  let retryDelay = 2500
+
+  const scheduleReconnect = () => {
+    if (closed || retryTimer != null) return
+    retryTimer = window.setTimeout(() => {
+      retryTimer = null
+      connect()
+    }, retryDelay)
+    retryDelay = Math.min(retryDelay * 2, 30000)
+  }
 
   const connect = () => {
-    if (closed) {
-      return
+    if (closed) return
+    source = new EventSource(url, { withCredentials: true })
+    source.onopen = () => {
+      retryDelay = 2500
+      onStatus?.(true)
     }
-    source = new EventSource(`/apis/api.chat.halo.run/v1alpha1/events?channel=${encodeURIComponent(channel)}`, {
-      withCredentials: true,
-    })
-    source.onopen = () => onStatus?.(true)
     source.onmessage = (message) => {
       try {
         const data = JSON.parse(message.data) as ChatEvent
-        if (data && data.type) {
-          onEvent(data)
-        }
+        if (data && data.type) onEvent(data)
       } catch {
-        // ignore malformed events / heartbeat comments
+        // Ignore malformed frames and heartbeat comments.
       }
     }
     source.onerror = () => {
@@ -39,9 +49,7 @@ export function subscribeEvents(
         source.close()
         source = null
       }
-      if (!closed) {
-        window.setTimeout(connect, 3000)
-      }
+      scheduleReconnect()
     }
   }
 
@@ -50,6 +58,10 @@ export function subscribeEvents(
   return {
     close() {
       closed = true
+      if (retryTimer != null) {
+        window.clearTimeout(retryTimer)
+        retryTimer = null
+      }
       source?.close()
       source = null
     },

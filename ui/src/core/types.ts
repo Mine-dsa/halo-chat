@@ -3,6 +3,7 @@ export type ChannelType = 'PUBLIC' | 'GROUP' | 'TOPIC'
 export type AccessPolicy = 'EVERYONE' | 'AUTHENTICATED' | 'MEMBERS'
 export type ComposerMode = 'INHERIT' | 'BUILTIN' | 'HALO_COMMENT'
 export type SenderType = 'USER' | 'GUEST' | 'SYSTEM'
+export type MessageSource = 'BUILTIN' | 'COMMENT' | 'ADMIN'
 
 export interface Me {
   type: IdentityType
@@ -18,6 +19,8 @@ export interface Me {
   maxFileSize: number
   maxTotalSize: number
   expireDays: number
+  initialMessageWindow: number
+  historyBatchSize: number
   commentWidgetAvailable: boolean
 }
 
@@ -65,7 +68,7 @@ export interface Message {
   contentType: 'TEXT' | 'HTML'
   content: string
   attachments: Attachment[]
-  source: 'BUILTIN' | 'COMMENT' | 'ADMIN'
+  source: MessageSource
   onBehalf: boolean
   createdAt: string
   editedAt?: string | null
@@ -74,6 +77,7 @@ export interface Message {
 export interface MessagePage {
   items: Message[]
   hasMore: boolean
+  nextCursor?: string | null
 }
 
 export interface GuestSession {
@@ -120,7 +124,6 @@ export interface StorageStats {
   maxTotalSize: number
   expireDays: number
   diskUsedBytes: number
-  storageRoot: string
 }
 
 export interface AdminSettings {
@@ -131,6 +134,8 @@ export interface AdminSettings {
     messageMaxLength: number
     guestRateLimit: number
     userRateLimit: number
+    initialMessageWindow: number
+    historyBatchSize: number
   }
   files: {
     maxFileSizeMb: number
@@ -140,6 +145,17 @@ export interface AdminSettings {
   composer: {
     mode: 'BUILTIN' | 'HALO_COMMENT'
   }
+  messageRateLimit: {
+    enabled: boolean
+    mode: 'ALL' | 'IP'
+    maxMessages: number
+  }
+}
+
+export interface SettingsInfo {
+  settings: AdminSettings
+  commentWidgetAvailable: boolean
+  publicChannel?: string
 }
 
 export interface Overview {
@@ -164,5 +180,4 @@ export interface UserSummary {
   name: string
   displayName?: string | null
   avatar?: string | null
-  email?: string | null
 }

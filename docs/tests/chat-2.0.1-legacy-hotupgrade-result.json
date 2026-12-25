@@ -1,0 +1,50 @@
+{
+  "command": "legacy-spot-after-hot-upgrade",
+  "version": "2.0.1",
+  "base": "http://127.0.0.1:18093",
+  "time": "2026-12-20T14:41:51.650Z",
+  "passed": 8,
+  "failed": 0,
+  "results": [
+    {
+      "name": "legacy-origin instance runs final plugin version",
+      "ok": true,
+      "detail": "2.0.1 STARTED"
+    },
+    {
+      "name": "signed guest cookie from the 1.0.0 era still resolves after final hot upgrade",
+      "ok": true,
+      "detail": "{\"type\":\"GUEST\",\"name\":\"chat-guest-9trvbbkb\",\"displayName\":\"LegacyGuest\",\"canManage\":false,\"guestEnabled\":true,\"guestUploadEnabled\":false,\"messageMaxLength\":2345,\"guestNameMaxLength\":25,\"composerMode\":\"BUILTIN\",\"maxFileSize\":80740352,\"maxTotalSize\":536870912,\"expireDays\":3,\"initialMessageWindow\":12,\"historyBatchSize\":15,\"commentWidgetAvailable\":true}"
+    },
+    {
+      "name": "legacy custom limits survive final hot upgrade",
+      "ok": true,
+      "detail": "{\"composer\":{\"mode\":\"BUILTIN\"},\"files\":{\"expireDays\":3,\"maxFileSizeMb\":77,\"maxTotalSizeMb\":512},\"general\":{\"guestEnabled\":true,\"guestNameMaxLength\":25,\"guestRateLimit\":33,\"guestUploadEnabled\":false,\"historyBatchSize\":15,\"initialMessageWindow\":12,\"messageMaxLength\":2345,\"userRateLimit\":77}}"
+    },
+    {
+      "name": "sync settings changed on the legacy-origin instance remain applied",
+      "ok": true,
+      "detail": "{\"guestEnabled\":true,\"guestNameMaxLength\":25,\"guestRateLimit\":33,\"guestUploadEnabled\":false,\"historyBatchSize\":15,\"initialMessageWindow\":12,\"messageMaxLength\":2345,\"userRateLimit\":77}"
+    },
+    {
+      "name": "legacy guest/admin/file messages all present after final hot upgrade",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "legacy group and announcement present after final hot upgrade",
+      "ok": true,
+      "detail": "200 {\"name\":\"chat-channel-o28krw8i\",\"type\":\"GROUP\",\"displayName\":\"Legacy Inherited Group\",\"description\":\"Must survive direct upgrade\",\"owner\":\"admin\",\"visibility\":\"AUTHENTICATED\",\"post"
+    },
+    {
+      "name": "legacy uploaded file bytes intact after final hot upgrade",
+      "ok": true,
+      "detail": "200 LEGACY-FILE-Content-1797775247135"
+    },
+    {
+      "name": "legacy guest can send new messages on final runtime",
+      "ok": true,
+      "detail": "201 {\"name\":\"chat-msg-nxehbej6\",\"channel\":\"public\",\"senderType\":\"GUEST\",\"senderName\":\"chat-guest-9trvbbkb\",\"senderDisplayName\":\"LegacyGuest\",\"co"
+    }
+  ]
+}

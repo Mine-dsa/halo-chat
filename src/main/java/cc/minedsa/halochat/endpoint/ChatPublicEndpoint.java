@@ -44,7 +44,9 @@ import cc.minedsa.halochat.service.Identity;
 import cc.minedsa.halochat.service.IdentityService;
 import cc.minedsa.halochat.service.MessageService;
 import cc.minedsa.halochat.support.ChatException;
+import cc.minedsa.halochat.support.ClientIpResolver;
 import cc.minedsa.halochat.support.Responses;
+import cc.minedsa.halochat.support.SseConnectionRegistry;
 
 /**
  * Public chat API used by the console chat page and by the standalone
@@ -69,6 +71,7 @@ public class ChatPublicEndpoint implements CustomEndpoint {
     private final FileService fileService;
     private final ChatEventBus eventBus;
     private final SettingsService settingsService;
+    private final SseConnectionRegistry sseRegistry;
 
     @Override
     public GroupVersion groupVersion() {
@@ -115,6 +118,8 @@ public class ChatPublicEndpoint implements CustomEndpoint {
                     settings.getFiles().maxFileSizeBytes(),
                     settings.getFiles().maxTotalSizeBytes(),
                     settings.getFiles().getExpireDays(),
+                    settings.getGeneral().getInitialMessageWindow(),
+                    settings.getGeneral().getHistoryBatchSize(),
                     tuple.getT3());
                 return Responses.json(view);
             });
@@ -131,6 +136,8 @@ public class ChatPublicEndpoint implements CustomEndpoint {
             .flatMap(session -> ServerResponse.ok()
                 .header(HttpHeaders.SET_COOKIE, session.setCookie())
                 .contentType(MediaType.APPLICATION_JSON)
+                .cacheControl(CacheControl.noStore())
+                .header("X-Content-Type-Options", "nosniff")
                 .bodyValue(new GuestSessionView(session.guestId(), session.nickname())));
     }
 
@@ -153,12 +160,17 @@ public class ChatPublicEndpoint implements CustomEndpoint {
     }
 
     private Mono<ServerResponse> messages(ServerRequest request) {
-        var limit = parseInt(request.queryParam("limit").orElse("30"), 30);
+        var rawLimit = request.queryParam("limit").orElse(null);
         var before = parseInstant(request.queryParam("before").orElse(null));
-        return identityService.resolve(request.exchange())
-            .flatMap(identity -> messageService
-                .page(identity, request.pathVariable("channel"), before, limit)
-                .flatMap(Responses::json));
+        var cursor = request.queryParam("cursor").orElse(null);
+        return settingsService.general().flatMap(general -> {
+            int limit = rawLimit == null ? general.getInitialMessageWindow()
+                : parseInt(rawLimit, general.getInitialMessageWindow());
+            return identityService.resolve(request.exchange())
+                .flatMap(identity -> messageService
+                    .page(identity, request.pathVariable("channel"), before, cursor, limit))
+                .flatMap(Responses::json);
+        });
     }
 
     private Mono<ServerResponse> sendMessage(ServerRequest request) {
@@ -166,7 +178,8 @@ public class ChatPublicEndpoint implements CustomEndpoint {
             .flatMap(identity -> request.bodyToMono(MessageRequest.class)
                 .switchIfEmpty(Mono.error(ChatException.badRequest("消息内容不能为空")))
                 .flatMap(body -> messageService.createText(identity,
-                    request.pathVariable("channel"), body.content()))
+                    request.pathVariable("channel"), body.content(),
+                    ClientIpResolver.resolve(request.exchange())))
                 .flatMap(Responses::created));
     }
 
@@ -179,7 +192,7 @@ public class ChatPublicEndpoint implements CustomEndpoint {
                 }
                 var caption = firstFormValue(parts, "caption");
                 return fileService.upload(identity, request.pathVariable("channel"),
-                    filePart, caption);
+                    filePart, caption, ClientIpResolver.resolve(request.exchange()));
             }))
             .flatMap(Responses::created);
     }
@@ -192,14 +205,26 @@ public class ChatPublicEndpoint implements CustomEndpoint {
                     .contentType(MediaType.parseMediaType(download.mediaType() == null
                         ? MediaType.APPLICATION_OCTET_STREAM_VALUE : download.mediaType()))
                     .contentLength(download.size())
-                    .cacheControl(CacheControl.noStore());
+                    .cacheControl(CacheControl.noStore())
+                    .header("X-Content-Type-Options", "nosniff")
+                    .header("Cross-Origin-Resource-Policy", "same-origin")
+                    .header("Content-Security-Policy",
+                        "default-src 'none'; sandbox; style-src 'unsafe-inline'; img-src 'self' data:");
                 var disposition = download.image()
                     ? ContentDisposition.inline()
                     : ContentDisposition.attachment();
                 var header = disposition.filename(download.filename(), StandardCharsets.UTF_8)
                     .build().toString();
+                var resource = new FileSystemResource(download.path()) {
+                    @Override
+                    public String getFilename() {
+                        // Keep the response Content-Type explicit instead of letting
+                        // MediaTypeFactory re-infer it from the original extension.
+                        return null;
+                    }
+                };
                 return builder.header(HttpHeaders.CONTENT_DISPOSITION, header)
-                    .body(BodyInserters.fromResource(new FileSystemResource(download.path())));
+                    .body(BodyInserters.fromResource(resource));
             });
     }
 
@@ -225,28 +250,44 @@ public class ChatPublicEndpoint implements CustomEndpoint {
             return Mono.error(ChatException.badRequest("缺少 channel 参数"));
         }
         return identityService.resolve(request.exchange())
-            .flatMap(identity -> channelService.requireReadable(identity, channelName))
-            .flatMap(channel -> {
-                Flux<ChatEvent> source = eventBus.subscribe(channelName);
-                var connected = org.springframework.http.codec.ServerSentEvent
-                    .<ChatEvent>builder().comment("connected").build();
-                var pings = Flux.interval(Duration.ofSeconds(10))
-                    .map(tick -> org.springframework.http.codec.ServerSentEvent
-                        .<ChatEvent>builder().comment("ping").build());
-                Flux<org.springframework.http.codec.ServerSentEvent<ChatEvent>> events =
-                    source.map(event -> org.springframework.http.codec.ServerSentEvent
+            .flatMap(identity -> channelService.requireReadable(identity, channelName)
+                .flatMap(channel -> {
+                    var registration = sseRegistry.acquire(
+                        eventKey(identity, request.exchange()), 4, 512);
+                    Flux<ChatEvent> source = eventBus.subscribe(channelName);
+                    var connected = org.springframework.http.codec.ServerSentEvent
+                        .<ChatEvent>builder().comment("connected").build();
+                    var pings = Flux.interval(Duration.ofSeconds(10))
+                        .map(tick -> org.springframework.http.codec.ServerSentEvent
+                            .<ChatEvent>builder().comment("ping").build());
+                    Flux<org.springframework.http.codec.ServerSentEvent<ChatEvent>> events =
+                        source.concatMap(event -> channelService
+                                .requireReadable(identity, channelName).thenReturn(event))
+                            .map(event -> org.springframework.http.codec.ServerSentEvent
                             .<ChatEvent>builder(event)
                             .id(event.at() == null ? null : event.at().toString())
                             .build())
                         .mergeWith(pings)
-                        .startWith(connected);
-                return ServerResponse.ok()
-                    .contentType(MediaType.TEXT_EVENT_STREAM)
-                    .cacheControl(CacheControl.noCache())
-                    .header("X-Accel-Buffering", "no")
-                    .body(events, new ParameterizedTypeReference<>() {
+                        .startWith(connected)
+                        .doFinally(signal -> registration.close());
+                    return ServerResponse.ok()
+                        .contentType(MediaType.TEXT_EVENT_STREAM)
+                        .cacheControl(CacheControl.noStore())
+                        .header("X-Accel-Buffering", "no")
+                        .header("X-Content-Type-Options", "nosniff")
+                        .body(events, new ParameterizedTypeReference<>() {
                     });
-            });
+                }));
+    }
+
+    private static String eventKey(Identity identity, org.springframework.web.server.ServerWebExchange exchange) {
+        if (identity.isUser()) {
+            return "user:" + identity.name();
+        }
+        if (identity.isGuest()) {
+            return "guest:" + identity.name();
+        }
+        return "anonymous:" + ClientIpResolver.resolve(exchange);
     }
 
     private ChannelView toView(ChatChannel channel, boolean canPost) {
@@ -334,6 +375,7 @@ public class ChatPublicEndpoint implements CustomEndpoint {
                          boolean canManage, boolean guestEnabled, boolean guestUploadEnabled,
                          int messageMaxLength, int guestNameMaxLength, String composerMode,
                          Long maxFileSize, Long maxTotalSize, Integer expireDays,
+                         int initialMessageWindow, int historyBatchSize,
                          boolean commentWidgetAvailable) {
     }
 

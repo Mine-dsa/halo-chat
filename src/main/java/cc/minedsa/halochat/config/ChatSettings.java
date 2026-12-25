@@ -18,6 +18,7 @@ public class ChatSettings {
     private General general = new General();
     private Files files = new Files();
     private Composer composer = new Composer();
+    private MessageRateLimit messageRateLimit = new MessageRateLimit();
 
     @Data
     @NoArgsConstructor
@@ -32,6 +33,10 @@ public class ChatSettings {
         private Integer guestRateLimit = 20;
         /** Messages per minute for the same signed-in user. 0 = unlimited. */
         private Integer userRateLimit = 120;
+        /** Number of newest messages synchronized on first open. */
+        private Integer initialMessageWindow = 16;
+        /** Number of older messages synchronized per scroll/time batch. */
+        private Integer historyBatchSize = 20;
     }
 
     @Data
@@ -62,6 +67,21 @@ public class ChatSettings {
         private String mode = "BUILTIN";
     }
 
+    /**
+     * Site-level flood protection shared by built-in text messages and
+     * uploaded-file messages. Independent from the per-guest/per-user limits.
+     */
+    @Data
+    @NoArgsConstructor
+    public static class MessageRateLimit {
+        /** Disabled by default so upgrading existing installations is non-disruptive. */
+        private Boolean enabled = false;
+        /** ALL = every sender shares one bucket; IP = one bucket per resolved client IP. */
+        private String mode = "ALL";
+        /** Accepted messages per rolling minute. */
+        private Integer maxMessages = 60;
+    }
+
     public General getGeneral() {
         return general == null ? new General() : general;
     }
@@ -72,6 +92,10 @@ public class ChatSettings {
 
     public Composer getComposer() {
         return composer == null ? new Composer() : composer;
+    }
+
+    public MessageRateLimit getMessageRateLimit() {
+        return messageRateLimit == null ? new MessageRateLimit() : messageRateLimit;
     }
 
     /** Normalizes user supplied values into a safe range. */

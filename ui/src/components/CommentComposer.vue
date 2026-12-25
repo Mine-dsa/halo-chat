@@ -69,11 +69,11 @@ async function mountWidget() {
     element.name = props.channel
     container.value.appendChild(element)
     widgetElement = element
-    container.value.style.setProperty('--halo-cw-primary-1-color', '#0f9d58')
-    container.value.style.setProperty('--halo-cw-primary-2-color', '#34b475')
-    container.value.style.setProperty('--halo-cw-primary-3-color', '#b7e4c7')
+    container.value.style.setProperty('--halo-cw-primary-1-color', '#5f67c9')
+    container.value.style.setProperty('--halo-cw-primary-2-color', '#7d84df')
+    container.value.style.setProperty('--halo-cw-primary-3-color', '#e4e6fa')
     container.value.style.setProperty('--halo-cw-primary-contrast-color', '#ffffff')
-    container.value.style.setProperty('--halo-cw-base-rounded', '10px')
+    container.value.style.setProperty('--halo-cw-base-rounded', '14px')
     let attempts = 0
     const timer = window.setInterval(() => {
       attempts++
@@ -99,9 +99,9 @@ onBeforeUnmount(cleanup)
 <template>
   <div class="hc-comment-composer">
     <div class="hc-comment-composer__head">
-      <span>使用 Halo 评论组件输入 · 消息会同步到聊天记录</span>
+      <span>评论组件输入 · 消息会同步到聊天记录</span>
       <button class="hc-comment-composer__toggle" @click="emit('fallback')">
-        改用聊天输入框
+        切换为聊天输入框
       </button>
     </div>
     <div v-if="status === 'loading'" class="hc-comment-composer__loading">正在加载评论组件…</div>

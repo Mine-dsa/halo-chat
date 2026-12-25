@@ -1,0 +1,243 @@
+{
+  "passed": 44,
+  "failed": 0,
+  "base": "http://127.0.0.1:18094",
+  "time": "2026-12-20T14:50:02.744Z",
+  "screenshots": [
+    "E:\\opencodeproject\\halo插件\\halo-chat\\docs\\screenshots\\2.0.2\\01-desktop-chat-initial-window.png",
+    "E:\\opencodeproject\\halo插件\\halo-chat\\docs\\screenshots\\2.0.2\\02-desktop-chat-public.png",
+    "E:\\opencodeproject\\halo插件\\halo-chat\\docs\\screenshots\\2.0.2\\03-mobile-channel-list.png",
+    "E:\\opencodeproject\\halo插件\\halo-chat\\docs\\screenshots\\2.0.2\\04-mobile-guest-dialog.png",
+    "E:\\opencodeproject\\halo插件\\halo-chat\\docs\\screenshots\\2.0.2\\05-mobile-chat-guest.png",
+    "E:\\opencodeproject\\halo插件\\halo-chat\\docs\\screenshots\\2.0.2\\06-admin-overview.png",
+    "E:\\opencodeproject\\halo插件\\halo-chat\\docs\\screenshots\\2.0.2\\07-admin-channels.png",
+    "E:\\opencodeproject\\halo插件\\halo-chat\\docs\\screenshots\\2.0.2\\08-admin-messages.png",
+    "E:\\opencodeproject\\halo插件\\halo-chat\\docs\\screenshots\\2.0.2\\09-admin-files.png",
+    "E:\\opencodeproject\\halo插件\\halo-chat\\docs\\screenshots\\2.0.2\\10-admin-settings-dirty.png",
+    "E:\\opencodeproject\\halo插件\\halo-chat\\docs\\screenshots\\2.0.2\\11-admin-settings-saved.png",
+    "E:\\opencodeproject\\halo插件\\halo-chat\\docs\\screenshots\\2.0.2\\12-admin-mobile-overview.png",
+    "E:\\opencodeproject\\halo插件\\halo-chat\\docs\\screenshots\\2.0.2\\13-admin-mobile-settings.png"
+  ],
+  "results": [
+    {
+      "name": "admin logs into Halo Console through real login page",
+      "ok": true,
+      "detail": "http://127.0.0.1:18094/uc/profile"
+    },
+    {
+      "name": "browser initial sync requests only the configured 8 newest messages",
+      "ok": true,
+      "detail": "count=8 url=http://127.0.0.1:18094/apis/api.chat.halo.run/v1alpha1/channels/chat-channel-owdytbfk/messages?limit=8"
+    },
+    {
+      "name": "browser initial window is the newest tail of the channel",
+      "ok": true,
+      "detail": "A\nAdministrator\n22:49\nSEQ-173993-23 这是一条用于验证渐进同步与滚动定位的测试消息。\n删除 .. A\nAdministrator\n22:49\nSEQ-173993-30 这是一条用于验证渐进同步与滚动定位的测试消息。\n删除"
+    },
+    {
+      "name": "Ethereal hue-250 token system is active",
+      "ok": true,
+      "detail": "{\"hue\":\"250\",\"primary\":\"oklch(.7 .14 250)\",\"icons\":21,\"emoji\":0,\"overflow\":0,\"historyButton\":\" 向上滚动，或停留片刻自动补充更早消息\"}"
+    },
+    {
+      "name": "new UI uses vector icons only and no emoji glyphs",
+      "ok": true,
+      "detail": "icons=21 emoji=0"
+    },
+    {
+      "name": "desktop layout has no horizontal overflow",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "history affordance explains scroll and idle sync",
+      "ok": true,
+      "detail": " 向上滚动，或停留片刻自动补充更早消息"
+    },
+    {
+      "name": "scrolling to top loads one older batch of 7",
+      "ok": true,
+      "detail": "count=15 cursors=1"
+    },
+    {
+      "name": "prepending older messages preserves viewport anchor",
+      "ok": true,
+      "detail": "{\"scrollTop\":780,\"scrollHeight\":1791,\"names\":[\"Administrator\",\"Administrator\",\"Administrator\",\"Administrator\",\"Administrator\",\"Administrator\",\"Administrator\",\"Administrator\",\"Administrator\",\"Administrator\",\"Administrator\",\"Administrator\",\"Administrator\",\"Administrator\",\"Administrator\"]}"
+    },
+    {
+      "name": "idle timer slowly syncs another older batch",
+      "ok": true,
+      "detail": "22"
+    },
+    {
+      "name": "all 30 messages load progressively with one final batch",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no duplicated messages across cursor batches",
+      "ok": true,
+      "detail": "30 bubbles"
+    },
+    {
+      "name": "no message request asks for an unbounded page",
+      "ok": true,
+      "detail": "?limit=8 | ?limit=7&cursor=MjAyNi0xMi0yMFQxNDo0OTozNC42NjE0MzIyMDBafGNoYXQtbXNnLWFobHJ5NG12 | ?limit=7&cursor=MjAyNi0xMi0yMFQxNDo0OTozNC40ODI3MzVafGNoYXQtbXNnLWhqNnVvOWV2 | ?limit=7&cursor=MjAyNi0xMi0yMFQxNDo0OTozNC4yOTI1MjFafGNoYXQtbXNnLXJmcmRhdmlt | ?limit=7&cursor=MjAyNi0xMi0yMFQxNDo0OTozNC4wOTcwOTk2MDBafGNoYXQtbXNnLXl1aWRsbnlx"
+    },
+    {
+      "name": "new message sends and appears exactly once",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "custom delete confirmation dialog replaces browser confirm",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "own message is deleted after confirmation",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "uploaded raster image renders inline in the new attachment component",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "image preview opens in an accessible overlay",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile channel list fills the viewport without overflow",
+      "ok": true,
+      "detail": "{\"railDisplay\":\"flex\",\"panelDisplay\":\"none\",\"width\":390,\"overflow\":0,\"emoji\":0}"
+    },
+    {
+      "name": "mobile channel view uses single-pane layout with back control",
+      "ok": true,
+      "detail": "{\"railDisplay\":\"none\",\"panelDisplay\":\"flex\",\"backVisible\":true,\"overflow\":0,\"bubbleWidthsOk\":true,\"emoji\":0}"
+    },
+    {
+      "name": "mobile chat has vector icons and no emoji glyphs",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile guest dialog becomes a full-width bottom sheet",
+      "ok": true,
+      "detail": "{\"x\":0,\"y\":493.359375,\"width\":390,\"height\":350.640625}"
+    },
+    {
+      "name": "mobile guest sends a message from the new composer",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop admin receives mobile guest message over realtime stream",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile back button returns to the channel list",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "admin overview renders four stat cards with all five workspaces",
+      "ok": true,
+      "detail": "{\"icons\":29,\"emoji\":0,\"overflow\":0,\"tabs\":[\"概览运行状态与快捷操作\",\"频道创建、权限与公告\",\"聊天记录检索、编辑、清理\",\"文件容量、筛选、删除\",\"设置同步、安全与配额\"]}"
+    },
+    {
+      "name": "admin interface uses vector icons only",
+      "ok": true,
+      "detail": "{\"icons\":29,\"emoji\":0,\"overflow\":0,\"tabs\":[\"概览运行状态与快捷操作\",\"频道创建、权限与公告\",\"聊天记录检索、编辑、清理\",\"文件容量、筛选、删除\",\"设置同步、安全与配额\"]}"
+    },
+    {
+      "name": "admin channel search narrows results immediately",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "admin edit dialog persists changed channel type and composer mode",
+      "ok": true,
+      "detail": "{\"name\":\"chat-channel-owdytbfk\",\"type\":\"GROUP\",\"displayName\":\"渐进同步体验 173993\",\"description\":\"UI 编辑验证：类型改为群组，输入改为内置\",\"owner\":\"admin\",\"visibility\":\"EVERYONE\",\"postPolicy\":\"EVERYONE\",\"members\":[],\"composerMode\":\"BUILTIN\",\"protectedChannel\":false,\"lastMessageAt\":\"2026-12-20T14:49:54.714241800Z\",\"createdAt\":\"2026-12-20T14:49:34.024512700Z\",\"messageCount\":30}"
+    },
+    {
+      "name": "protected public channel edit dialog displays fixed PUBLIC type as disabled",
+      "ok": true,
+      "detail": "PUBLIC disabled=true"
+    },
+    {
+      "name": "public channel visibility and posting controls remain editable in the dialog",
+      "ok": true,
+      "detail": "visibilityDisabled=false postDisabled=false"
+    },
+    {
+      "name": "editing public channel visibility/posting through the dialog persists",
+      "ok": true,
+      "detail": "{\"name\":\"public\",\"type\":\"PUBLIC\",\"displayName\":\"公共频道\",\"description\":\"所有人都可以加入的公共聊天频道\",\"owner\":\"system\",\"visibility\":\"AUTHENTICATED\",\"postPolicy\":\"AUTHENTICATED\",\"members\":[],\"composerMode\":\"INHERIT\",\"protectedChannel\":true,\"lastMessageAt\":\"2026-12-20T14:49:57.717653900Z\",\"createdAt\":\"2026-12-20T13:58:43.151312200Z\",\"messageCount\":19}"
+    },
+    {
+      "name": "public channel restored to EVERYONE/EVERYONE through the same dialog",
+      "ok": true,
+      "detail": "{\"name\":\"public\",\"type\":\"PUBLIC\",\"displayName\":\"公共频道\",\"description\":\"所有人都可以加入的公共聊天频道\",\"owner\":\"system\",\"visibility\":\"EVERYONE\",\"postPolicy\":\"EVERYONE\",\"members\":[],\"composerMode\":\"INHERIT\",\"protectedChannel\":true,\"lastMessageAt\":\"2026-12-20T14:49:57.717653900Z\",\"createdAt\":\"2026-12-20T13:58:43.151312200Z\",\"messageCount\":19}"
+    },
+    {
+      "name": "admin message workspace paginates the selected channel at 20 rows",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "admin message search locates one record by content keyword",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "admin file workspace lists uploaded files with metadata",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "admin settings exposes server-tuned sync values",
+      "ok": true,
+      "detail": "8 / 7"
+    },
+    {
+      "name": "invalid sync window is blocked before saving with clear feedback",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "admin UI save applies new sync window immediately",
+      "ok": true,
+      "detail": "{\"initial\":12,\"history\":18}"
+    },
+    {
+      "name": "admin UI settings persist after reload",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "documented defaults 16 / 20 restored via admin UI",
+      "ok": true,
+      "detail": "{\"initial\":16,\"history\":20}"
+    },
+    {
+      "name": "admin workspaces remain operable at 390px without page overflow",
+      "ok": true,
+      "detail": "{\"overflow\":0,\"cards\":4,\"tabs\":5,\"width\":390}"
+    },
+    {
+      "name": "mobile admin settings cards stack and stay within viewport",
+      "ok": true,
+      "detail": "{\"overflow\":0,\"fields\":9}"
+    },
+    {
+      "name": "no uncaught page errors or console errors during browser journeys",
+      "ok": true,
+      "detail": "[]"
+    }
+  ]
+}

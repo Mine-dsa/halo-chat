@@ -1,4 +1,4 @@
-﻿# Start a local Halo 2.27.1 instance for halo-chat development and (re)install
+# Start a local Halo 2.27.3 instance for halo-chat development and (re)install
 # the built plugin JAR. The server keeps running after the script exits.
 #
 # Usage:
@@ -18,15 +18,15 @@ $ErrorActionPreference = "Stop"
 
 $ProjectRoot = Split-Path $PSScriptRoot -Parent
 $WorkspaceRoot = Split-Path $ProjectRoot -Parent
-$HaloJar = Join-Path $WorkspaceRoot "halo主程序\halo-2.27.1.jar"
+$HaloJar = Join-Path $WorkspaceRoot "halo主程序\halo-2.27.3.jar"
 if (-not (Test-Path $HaloJar)) {
     $HaloJar = Get-ChildItem $WorkspaceRoot -Directory -ErrorAction SilentlyContinue |
-        ForEach-Object { Join-Path $_.FullName "halo-2.27.1.jar" } |
+        ForEach-Object { Join-Path $_.FullName "halo-2.27.3.jar" } |
         Where-Object { Test-Path $_ } |
         Select-Object -First 1
 }
 if (-not $HaloJar) {
-    throw "Halo 2.27.1 JAR not found below $WorkspaceRoot"
+    throw "Halo 2.27.3 JAR not found below $WorkspaceRoot"
 }
 
 $PluginJar = Get-ChildItem (Join-Path $ProjectRoot "build\libs") -Filter "plugin-halo-chat-*.jar" |

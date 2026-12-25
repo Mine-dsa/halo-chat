@@ -1,0 +1,114 @@
+{
+  "command": "verify-upgrade",
+  "base": "http://127.0.0.1:18093",
+  "time": "2026-12-20T14:00:51.477Z",
+  "passed": 21,
+  "failed": 0,
+  "results": [
+    {
+      "name": "plugin reports version 2.0.0 STARTED",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "plugin metadata/integrity",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "legacy signed guest cookie survives upgrade",
+      "ok": true,
+      "detail": "{\"type\":\"GUEST\",\"name\":\"chat-guest-9trvbbkb\",\"displayName\":\"LegacyGuest\",\"canManage\":false,\"guestEnabled\":true,\"guestUploadEnabled\":false,\"messageMaxLength\":2345,\"guestNameMaxLength\":24,\"composerMode\":\"BUILTIN\",\"maxFileSize\":80740352,\"maxTotalSize\":536870912,\"expireDays\":3,\"initialMessageWindow\":16,\"historyBatchSize\":20,\"commentWidgetAvailable\":true}"
+    },
+    {
+      "name": "new sync defaults fill legacy config gaps",
+      "ok": true,
+      "detail": "{\"initial\":16,\"history\":20}"
+    },
+    {
+      "name": "legacy general settings preserved",
+      "ok": true,
+      "detail": "{\"guestEnabled\":true,\"guestNameMaxLength\":24,\"guestRateLimit\":33,\"guestUploadEnabled\":false,\"historyBatchSize\":20,\"initialMessageWindow\":16,\"messageMaxLength\":2345,\"userRateLimit\":77}"
+    },
+    {
+      "name": "legacy file settings preserved",
+      "ok": true,
+      "detail": "{\"expireDays\":3,\"maxFileSizeMb\":77,\"maxTotalSizeMb\":512}"
+    },
+    {
+      "name": "legacy composer mode preserved",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "legacy public guest message inherited",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "legacy public admin message inherited",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "legacy file message inherited",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "inherited guest message keeps sender snapshot",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "legacy group metadata inherited",
+      "ok": true,
+      "detail": "200 {\"name\":\"chat-channel-o28krw8i\",\"type\":\"GROUP\",\"displayName\":\"Legacy Inherited Group\",\"description\":\"Must survive direct upgrade\",\"owner\":\"admin\",\"visibility\":\"AUTHENTICATED\",\"postPolicy\":\"AUTHENTICATED\",\"memberCount\":0,\"announcement\":{\"content\":\"旧版公告-1797775247135\",\"updatedAt\":\"2026-12-20T14:00:47.389737100Z\",\"updatedBy\":\"admin\"},\"composerMode\":\"INHERIT\",\"protectedChannel\":false,\"canPost\":true,\"lastMessageAt\":\"2026-12-20T14:00:47.355733600Z\",\"createdAt\":\"2026-12-20T14:00:47.325734500Z\"}"
+    },
+    {
+      "name": "legacy group announcement inherited",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "legacy group message inherited",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "legacy file bytes inherited",
+      "ok": true,
+      "detail": "200 LEGACY-FILE-Content-1797775247135"
+    },
+    {
+      "name": "file response has hardened headers",
+      "ok": true,
+      "detail": "{\"ct\":\"application/octet-stream\",\"cd\":\"attachment; filename=\\\"legacy-upload.txt\\\"; filename*=UTF-8''legacy-upload.txt\"}"
+    },
+    {
+      "name": "legacy guest can still send after upgrade",
+      "ok": true,
+      "detail": "201 {\"name\":\"chat-msg-qr53liap\",\"channel\":\"public\",\"senderType\":\"GUEST\",\"senderName\":\"chat-guest-9trvbbkb\",\"senderDisplayNam"
+    },
+    {
+      "name": "legacy group accepts new messages after upgrade",
+      "ok": true,
+      "detail": "201"
+    },
+    {
+      "name": "new admin settings endpoint updates inherited config",
+      "ok": true,
+      "detail": "200 {\"composer\":{\"mode\":\"BUILTIN\"},\"files\":{\"expireDays\":3,\"maxFileSizeMb\":77,\"maxTotalSizeMb\":512},\"general\":{\"guestEnabled\":true,\"guestNameMaxLength\":25,\"guestRat"
+    },
+    {
+      "name": "updated sync window reaches public /me",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "overview counts inherited data after upgrade",
+      "ok": true,
+      "detail": "{\"channels\":2,\"messages\":6,\"files\":1}"
+    }
+  ]
+}

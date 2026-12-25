@@ -5,6 +5,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import reactor.core.publisher.Mono;
 
 /**
  * Periodic maintenance: expired files, orphan temp files and inactive guest
@@ -23,6 +24,8 @@ public class CleanupService {
 
     @Scheduled(initialDelay = 180_000L, fixedDelay = 600_000L)
     public void cleanup() {
+        // The scheduler owns this fire-and-forget maintenance chain; it never
+        // blocks a request or scheduler thread while I/O runs on boundedElastic.
         fileService.cleanupExpired()
             .doOnNext(count -> {
                 if (count > 0) {
@@ -31,7 +34,8 @@ public class CleanupService {
             })
             .then(fileService.cleanupTemp())
             .then(guestService.cleanupInactive(Duration.ofDays(90)))
-            .subscribe(ignored -> {
-                }, error -> log.warn("Chat cleanup failed", error));
+            .doOnError(error -> log.warn("Chat cleanup failed", error))
+            .onErrorResume(error -> Mono.empty())
+            .subscribe();
     }
 }

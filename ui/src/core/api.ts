@@ -9,6 +9,7 @@ import type {
   Message,
   MessagePage,
   Overview,
+  SettingsInfo,
   StorageStats,
   UserSummary,
 } from './types'
@@ -27,12 +28,14 @@ export class ApiError extends Error {
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers)
+  headers.set('Accept', 'application/json')
   if (init?.body && !(init.body instanceof FormData)) {
     headers.set('Content-Type', 'application/json')
   }
   headers.set('X-Requested-With', 'XMLHttpRequest')
   const response = await fetch(url, {
     credentials: 'include',
+    cache: 'no-store',
     ...init,
     headers,
   })
@@ -42,7 +45,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
       const problem = await response.json()
       message = problem.detail || problem.title || message
     } catch {
-      // ignore non JSON errors
+      // Keep the status text for non-JSON upstream errors.
     }
     throw new ApiError(response.status, message)
   }
@@ -56,6 +59,10 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return (await response.text()) as unknown as T
 }
 
+function channelPath(name: string) {
+  return encodeURIComponent(name)
+}
+
 export const publicApi = {
   me: () => request<Me>(`${PUBLIC_BASE}/me`),
   createGuestSession: (nickname: string) =>
@@ -64,18 +71,27 @@ export const publicApi = {
       body: JSON.stringify({ nickname }),
     }),
   channels: () => request<{ items: Channel[] }>(`${PUBLIC_BASE}/channels`),
-  channel: (name: string) => request<Channel>(`${PUBLIC_BASE}/channels/${name}`),
-  messages: (channel: string, before?: string | null, limit = 30) => {
-    const params = new URLSearchParams({ limit: String(limit) })
-    if (before) {
-      params.set('before', before)
+  channel: (name: string) => request<Channel>(`${PUBLIC_BASE}/channels/${channelPath(name)}`),
+  messages: (
+    channel: string,
+    options: { cursor?: string | null; before?: string | null; limit?: number } = {},
+  ) => {
+    const params = new URLSearchParams()
+    if (options.limit != null) {
+      params.set('limit', String(options.limit))
     }
+    if (options.cursor) {
+      params.set('cursor', options.cursor)
+    } else if (options.before) {
+      params.set('before', options.before)
+    }
+    const query = params.toString()
     return request<MessagePage>(
-      `${PUBLIC_BASE}/channels/${channel}/messages?${params.toString()}`,
+      `${PUBLIC_BASE}/channels/${channelPath(channel)}/messages${query ? `?${query}` : ''}`,
     )
   },
   send: (channel: string, content: string) =>
-    request<Message>(`${PUBLIC_BASE}/channels/${channel}/messages`, {
+    request<Message>(`${PUBLIC_BASE}/channels/${channelPath(channel)}/messages`, {
       method: 'POST',
       body: JSON.stringify({ content }),
     }),
@@ -85,13 +101,13 @@ export const publicApi = {
     if (caption) {
       form.append('caption', caption)
     }
-    return request<Message>(`${PUBLIC_BASE}/channels/${channel}/files`, {
+    return request<Message>(`${PUBLIC_BASE}/channels/${channelPath(channel)}/files`, {
       method: 'POST',
       body: form,
     })
   },
   deleteMessage: (name: string) =>
-    request<void>(`${PUBLIC_BASE}/messages/${name}`, { method: 'DELETE' }),
+    request<void>(`${PUBLIC_BASE}/messages/${channelPath(name)}`, { method: 'DELETE' }),
   eventsUrl: (channel: string) =>
     `${PUBLIC_BASE}/events?channel=${encodeURIComponent(channel)}`,
   globalInfo: () => request<{ allowAnonymousComments?: boolean }>('/actuator/globalinfo'),
@@ -99,10 +115,12 @@ export const publicApi = {
 
 export const adminApi = {
   overview: () => request<Overview>(`${ADMIN_BASE}/overview`),
-  settings: () =>
-    request<{ settings: AdminSettings; commentWidgetAvailable: boolean }>(
-      `${ADMIN_BASE}/settings`,
-    ),
+  settings: () => request<SettingsInfo>(`${ADMIN_BASE}/settings`),
+  updateSettings: (settings: AdminSettings) =>
+    request<AdminSettings>(`${ADMIN_BASE}/settings`, {
+      method: 'PUT',
+      body: JSON.stringify(settings),
+    }),
   channels: () => request<{ items: AdminChannel[] }>(`${ADMIN_BASE}/channels`),
   createChannel: (body: Record<string, unknown>) =>
     request<AdminChannel>(`${ADMIN_BASE}/channels`, {
@@ -110,47 +128,70 @@ export const adminApi = {
       body: JSON.stringify(body),
     }),
   updateChannel: (name: string, body: Record<string, unknown>) =>
-    request<AdminChannel>(`${ADMIN_BASE}/channels/${name}`, {
+    request<AdminChannel>(`${ADMIN_BASE}/channels/${channelPath(name)}`, {
       method: 'PATCH',
       body: JSON.stringify(body),
     }),
   deleteChannel: (name: string) =>
-    request<void>(`${ADMIN_BASE}/channels/${name}`, { method: 'DELETE' }),
-  channelMessages: (name: string, page = 1, size = 20) =>
-    request<AdminMessagePage>(
-      `${ADMIN_BASE}/channels/${name}/messages?page=${page}&size=${size}`,
-    ),
+    request<void>(`${ADMIN_BASE}/channels/${channelPath(name)}`, { method: 'DELETE' }),
+  channelMessages: (
+    name: string,
+    options: { page?: number; size?: number; keyword?: string; source?: string } = {},
+  ) => {
+    const params = new URLSearchParams({
+      page: String(options.page ?? 1),
+      size: String(options.size ?? 20),
+    })
+    if (options.keyword?.trim()) {
+      params.set('keyword', options.keyword.trim())
+    }
+    if (options.source) {
+      params.set('source', options.source)
+    }
+    return request<AdminMessagePage>(
+      `${ADMIN_BASE}/channels/${channelPath(name)}/messages?${params.toString()}`,
+    )
+  },
   clearMessages: (name: string) =>
-    request<void>(`${ADMIN_BASE}/channels/${name}/messages`, { method: 'DELETE' }),
+    request<void>(`${ADMIN_BASE}/channels/${channelPath(name)}/messages`, { method: 'DELETE' }),
   sendAsUser: (channel: string, username: string, content: string) =>
-    request<Message>(`${ADMIN_BASE}/channels/${channel}/messages/as-user`, {
+    request<Message>(`${ADMIN_BASE}/channels/${channelPath(channel)}/messages/as-user`, {
       method: 'POST',
       body: JSON.stringify({ username, content }),
     }),
   editMessage: (name: string, content: string) =>
-    request<Message>(`${ADMIN_BASE}/messages/${name}`, {
+    request<Message>(`${ADMIN_BASE}/messages/${channelPath(name)}`, {
       method: 'PATCH',
       body: JSON.stringify({ content }),
     }),
   deleteMessage: (name: string) =>
-    request<void>(`${ADMIN_BASE}/messages/${name}`, { method: 'DELETE' }),
+    request<void>(`${ADMIN_BASE}/messages/${channelPath(name)}`, { method: 'DELETE' }),
   updateAnnouncement: (channel: string, content: string) =>
-    request<AdminChannel>(`${ADMIN_BASE}/channels/${channel}/announcement`, {
+    request<AdminChannel>(`${ADMIN_BASE}/channels/${channelPath(channel)}/announcement`, {
       method: 'POST',
       body: JSON.stringify({ content }),
     }),
   deleteAnnouncement: (channel: string) =>
-    request<AdminChannel>(`${ADMIN_BASE}/channels/${channel}/announcement`, {
+    request<AdminChannel>(`${ADMIN_BASE}/channels/${channelPath(channel)}/announcement`, {
       method: 'DELETE',
     }),
-  files: (channel?: string, page = 1, size = 20) => {
-    const params = new URLSearchParams({ page: String(page), size: String(size) })
-    if (channel) {
-      params.set('channel', channel)
+  files: (
+    options: { channel?: string; page?: number; size?: number; keyword?: string } = {},
+  ) => {
+    const params = new URLSearchParams({
+      page: String(options.page ?? 1),
+      size: String(options.size ?? 20),
+    })
+    if (options.channel) {
+      params.set('channel', options.channel)
+    }
+    if (options.keyword?.trim()) {
+      params.set('keyword', options.keyword.trim())
     }
     return request<AdminFilePage>(`${ADMIN_BASE}/files?${params.toString()}`)
   },
-  deleteFile: (name: string) => request<void>(`${ADMIN_BASE}/files/${name}`, { method: 'DELETE' }),
+  deleteFile: (name: string) =>
+    request<void>(`${ADMIN_BASE}/files/${channelPath(name)}`, { method: 'DELETE' }),
   users: (keyword = '') =>
     request<{ items: UserSummary[] }>(
       `${ADMIN_BASE}/users?keyword=${encodeURIComponent(keyword)}`,
@@ -158,7 +199,7 @@ export const adminApi = {
   storage: () => request<StorageStats>(`${ADMIN_BASE}/storage`),
   maintenanceCleanup: () =>
     request<{ expiredFiles: number; tempFiles: number; inactiveGuests: number }>(
-      `${ADMIN_BASE}/maintenance/cleanup`,
+      `${ADMIN_BASE}/maintenance`,
       { method: 'POST' },
     ),
 }

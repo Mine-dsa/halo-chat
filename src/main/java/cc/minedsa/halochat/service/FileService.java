@@ -7,6 +7,8 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.atomic.AtomicReference;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Sort;
@@ -28,6 +30,7 @@ import cc.minedsa.halochat.extension.ChatChannel;
 import cc.minedsa.halochat.extension.ChatFile;
 import cc.minedsa.halochat.extension.ChatMessage;
 import cc.minedsa.halochat.support.ChatException;
+import cc.minedsa.halochat.support.FileSignature;
 
 /**
  * Upload, download, quota and expiry management for chat files.
@@ -60,18 +63,23 @@ public class FileService {
     }
 
     public Mono<MessageService.MessageView> upload(Identity identity, String channelName,
-                                                   FilePart filePart, String caption) {
+                                                   FilePart filePart, String caption,
+                                                   String clientIp) {
         return settingsService.get().flatMap(settings -> {
             if (identity == null || identity.isAnonymous()) {
                 return Mono.error(ChatException.unauthorized("请先输入昵称或登录后再上传文件"));
             }
-            if (identity.isGuest() && !Boolean.TRUE.equals(settings.getGeneral().getGuestUploadEnabled())) {
+            if (identity.isGuest() && (!Boolean.TRUE.equals(settings.getGeneral().getGuestEnabled())
+                || !Boolean.TRUE.equals(settings.getGeneral().getGuestUploadEnabled()))) {
                 return Mono.error(ChatException.forbidden("游客不能上传文件，请登录后再试"));
             }
-            return channelService.requirePostable(identity, channelName)
+            return messageService.checkSendAllowed(identity, settings.getGeneral(),
+                    settings.getMessageRateLimit(), clientIp)
+                .then(channelService.requirePostable(identity, channelName))
                 .flatMap(channel -> {
                     checkFileType(filePart);
-                    return fileStore.save(filePart, settings.getFiles().maxFileSizeBytes())
+                    return fileStore.save(filePart, settings.getFiles().maxFileSizeBytes(),
+                            settings.getFiles().maxTotalSizeBytes())
                         .flatMap(saved -> persistFile(identity, channel, saved, caption, settings));
                 });
         });
@@ -91,33 +99,62 @@ public class FileService {
                         if (!Files.exists(path)) {
                             throw ChatException.notFound("文件已被删除");
                         }
-                        var mediaType = file.getSpec().getMediaType();
+                        var mediaType = FileSignature.inlineImageType(file.getSpec().getMediaType());
                         return new FileDownload(path, file.getSpec().getFilename(),
                             mediaType, file.getSpec().getSize() == null ? Files.size(path)
                             : file.getSpec().getSize(),
-                            mediaType != null && mediaType.startsWith("image/"));
+                            mediaType != null);
                     }).subscribeOn(Schedulers.boundedElastic());
                 }));
     }
 
     public Mono<AdminFilePage> adminPage(String channelName, int page, int size) {
+        return adminPage(channelName, null, page, size);
+    }
+
+    public Mono<AdminFilePage> adminPage(String channelName, String rawKeyword, int page, int size) {
         var pageSize = Math.max(1, Math.min(size <= 0 ? 20 : size, 100));
+        var pageNo = Math.max(1, page);
         var options = ListOptions.builder();
         if (StringUtils.hasText(channelName)) {
             options.fieldQuery(Queries.equal(INDEX_CHANNEL, channelName));
         }
-        return client.listBy(ChatFile.class, options.build(),
-                PageRequestImpl.of(Math.max(1, page), pageSize,
-                    Sort.by(Sort.Order.desc("metadata.creationTimestamp"))))
+        var sort = Sort.by(Sort.Order.desc("metadata.creationTimestamp"),
+            Sort.Order.desc("metadata.name"));
+        var keyword = rawKeyword == null ? "" : rawKeyword.strip().toLowerCase(Locale.ROOT);
+        if (keyword.length() > 100) {
+            throw ChatException.badRequest("搜索关键词不能超过 100 个字符");
+        }
+        if (keyword.isEmpty()) {
+            return client.listBy(ChatFile.class, options.build(),
+                    PageRequestImpl.of(pageNo, pageSize, sort))
+                .map(result -> {
+                    var rawItems = result.getItems();
+                    var visibleItems = rawItems.stream()
+                        .filter(file -> file.getMetadata().getDeletionTimestamp() == null)
+                        .map(this::toView).toList();
+                    var hidden = rawItems.size() - visibleItems.size();
+                    return new AdminFilePage(visibleItems, result.getPage(), result.getSize(),
+                        Math.max(0, result.getTotal() - hidden));
+                });
+        }
+        return client.listAll(ChatFile.class, options.build(), sort)
+            .filter(file -> file.getMetadata().getDeletionTimestamp() == null)
+            .filter(file -> contains(file.getSpec().getFilename(), keyword)
+                || contains(file.getSpec().getUploaderDisplayName(), keyword)
+                || contains(file.getSpec().getUploaderName(), keyword))
+            .collectList()
             .map(result -> {
-                var rawItems = result.getItems();
-                var visibleItems = rawItems.stream()
-                    .filter(file -> file.getMetadata().getDeletionTimestamp() == null)
-                    .map(this::toView).toList();
-                var hidden = rawItems.size() - visibleItems.size();
-                return new AdminFilePage(visibleItems, result.getPage(), result.getSize(),
-                    Math.max(0, result.getTotal() - hidden));
+                int total = result.size();
+                int from = Math.min((pageNo - 1) * pageSize, total);
+                int to = Math.min(from + pageSize, total);
+                var views = result.subList(from, to).stream().map(this::toView).toList();
+                return new AdminFilePage(views, pageNo, pageSize, total);
             });
+    }
+
+    private static boolean contains(String value, String loweredKeyword) {
+        return value != null && value.toLowerCase(Locale.ROOT).contains(loweredKeyword);
     }
 
     /** Admin operation: removes the file, updates or deletes the carrying message. */
@@ -174,8 +211,7 @@ public class FileService {
             .map(file -> file.getSpec().getSize() == null ? 0L : file.getSpec().getSize())
             .reduce(0L, Long::sum)
             .map(recorded -> new StorageStats(fileStore.usedBytes(), files.maxFileSizeBytes(),
-                files.maxTotalSizeBytes(), files.getExpireDays(),
-                fileStore.usedBytes(), fileStore.root().toString())));
+                files.maxTotalSizeBytes(), files.getExpireDays(), recorded)));
     }
 
     /** Removes the temp files left over by interrupted uploads. */
@@ -186,17 +222,6 @@ public class FileService {
     private Mono<MessageService.MessageView> persistFile(Identity identity, ChatChannel channel,
                                                          FileStore.SavedFile saved,
                                                          String caption, ChatSettings settings) {
-        var maxTotal = settings.getFiles().maxTotalSizeBytes();
-        if (!fileStore.reserve(saved.size(), maxTotal)) {
-            return Mono.fromRunnable(() -> {
-                    try {
-                        Files.deleteIfExists(fileStore.resolveSafe(saved.storageKey()));
-                    } catch (IOException ignored) {
-                        // best effort
-                    }
-                }).subscribeOn(Schedulers.boundedElastic())
-                .then(Mono.error(ChatException.payloadTooLarge("聊天文件存储空间已满")));
-        }
         var file = new ChatFile();
         var metadata = new Metadata();
         metadata.setGenerateName("chat-file-");
@@ -211,35 +236,39 @@ public class FileService {
         spec.setSize(saved.size());
         spec.setStorageKey(saved.storageKey());
         spec.setSha256(saved.sha256());
+        spec.setMediaType(saved.mediaType());
         var expireDays = settings.getFiles().getExpireDays();
         if (expireDays != null && expireDays > 0) {
             spec.setExpiresAt(Instant.now().plus(expireDays, ChronoUnit.DAYS));
         }
         file.setSpec(spec);
+        var persisted = new AtomicReference<ChatFile>();
         return client.create(file)
-            .flatMap(created -> messageService.createFileMessage(identity, channel, created, caption)
-                .map(message -> {
-                    var annotations = created.getMetadata().getAnnotations();
-                    if (annotations == null) {
-                        created.getMetadata().setAnnotations(new java.util.HashMap<>());
-                        annotations = created.getMetadata().getAnnotations();
-                    }
-                    annotations.put("chat.halo.run/message-name", message.name());
-                    created.getSpec().setMessageName(message.name());
-                    client.update(created).subscribe(ignored -> {
-                    }, error -> log.debug("Failed to link chat file to message", error));
-                    return message;
-                }))
+            .doOnNext(persisted::set)
+            .flatMap(created -> messageService.createFileMessage(identity, channel, created, caption))
             .onErrorResume(error -> {
-                fileStore.release(saved.size());
-                return client.fetch(ChatFile.class, file.getMetadata().getName())
-                    .flatMap(fileStore::deleteFileRecord)
-                    .onErrorResume(ignored -> Mono.empty())
-                    .then(Mono.error(error instanceof ChatException chatException
-                        ? chatException
-                        : new ChatException(org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR,
-                            "文件上传失败: " + error.getMessage())));
+                var created = persisted.get();
+                Mono<Void> cleanup = created == null
+                    ? fileStore.discardSaved(saved)
+                    : client.fetch(ChatFile.class, created.getMetadata().getName())
+                        .flatMap(fileStore::deleteFileRecord)
+                        .switchIfEmpty(Mono.defer(() -> fileStore.discardSaved(saved)));
+                return cleanup
+                    .onErrorResume(cleanupError -> {
+                        log.warn("Failed to rollback incomplete chat upload", cleanupError);
+                        return fileStore.discardSaved(saved);
+                    })
+                    .then(Mono.error(mapUploadError(error)));
             });
+    }
+
+    private RuntimeException mapUploadError(Throwable error) {
+        if (error instanceof ChatException chatException) {
+            return chatException;
+        }
+        log.warn("Failed to attach chat file message", error);
+        return new ChatException(org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR,
+            "文件上传失败，请稍后重试");
     }
 
     private Mono<Void> expireFile(ChatFile file) {
@@ -279,7 +308,9 @@ public class FileService {
         }
         var name = FileStore.sanitizeFilename(filename).toLowerCase();
         var blocked = List.of(".exe", ".bat", ".cmd", ".com", ".scr", ".msi", ".ps1", ".vbs",
-            ".js", ".jsp", ".php", ".sh", ".jar", ".class");
+            ".js", ".mjs", ".jsp", ".php", ".phtml", ".phar", ".sh", ".jar", ".class",
+            ".html", ".htm", ".xhtml", ".mhtml", ".mht", ".svg", ".svgz", ".hta", ".lnk",
+            ".dll", ".wsf", ".wsh", ".psm1");
         if (blocked.stream().anyMatch(name::endsWith)) {
             throw ChatException.badRequest("出于安全考虑，不能上传该类型的文件");
         }
@@ -313,6 +344,6 @@ public class FileService {
     }
 
     public record StorageStats(long usedBytes, Long maxFileSize, Long maxTotalSize,
-                               Integer expireDays, long diskUsedBytes, String storageRoot) {
+                               Integer expireDays, long diskUsedBytes) {
     }
 }
